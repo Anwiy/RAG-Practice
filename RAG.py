@@ -1,0 +1,135 @@
+from langchain_chroma import Chroma
+from langchain_openai import OpenAIEmbeddings
+from dotenv import load_dotenv
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_community.retrievers import BM25Retriever
+from langchain_community.document_loaders import DirectoryLoader, TextLoader
+from langchain_text_splitters import CharacterTextSplitter
+from langchain_core.documents import Document
+import os, json, datetime
+
+def log_run(query, vector_docs, bm25_docs, hybrid_docs, answer):
+    os.makedirs("logs", exist_ok=True)
+    record = {
+        "time": datetime.datetime.now().isoformat(timespec="seconds"),
+        "query": query,
+        "vector": [{"source": d.metadata.get("source"), "text": d.page_content} for d in vector_docs],
+        "bm25": [{"source": d.metadata.get("source"), "text": d.page_content} for d in bm25_docs],
+        "hybrid":[d.page_content for d in hybrid_docs],
+        "answer": answer,
+    }
+    with open("logs/runs.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+load_dotenv()
+
+persistent_directory = "db/chroma_db"
+
+# Load the same docs and split them (BM25 needs raw chunks in memory)
+loader = DirectoryLoader("docs", glob="*.txt", loader_cls=TextLoader, loader_kwargs={'encoding': 'utf-8'})
+documents = loader.load()
+
+text_splitter = CharacterTextSplitter(chunk_size=800, chunk_overlap=0)
+chunks = text_splitter.split_documents(documents)
+
+# Load embeddings and vector store
+embedding_model = OpenAIEmbeddings(model="text-embedding-3-small")
+
+db = Chroma(
+    persist_directory=persistent_directory,
+    embedding_function=embedding_model,
+    collection_metadata={"hnsw:space": "cosine"}  
+)
+
+# Search for relevant documents
+# query = "How much did Microsoft pay to acquire GitHub?"
+
+chroma_retriever = db.as_retriever(
+    search_type="similarity_score_threshold",
+    search_kwargs={
+        "k": 5,
+        "score_threshold": 0.5  # Only return chunks with cosine similarity ≥ 0.3
+    }
+)
+
+bm25_retriever = BM25Retriever.from_documents(chunks, k=5)
+
+def reciprocal_rank_fusion(vector_docs, bm25_docs, k=5):
+    # Reciprocal Rank Fusion (RRF) algorithm
+    rrf_score = {}
+    
+    # Process vector search results
+    for rank, doc in enumerate(vector_docs):
+        doc_content = doc.page_content
+        rrf_score[doc_content] = rrf_score.get(doc_content, 0) + 1 / (rank + 60)
+        
+    # Process BM25 keyword search results
+    for rank, doc in enumerate(bm25_docs):
+        doc_content = doc.page_content
+        rrf_score[doc_content] = rrf_score.get(doc_content, 0) + 1 / (rank + 60)
+    
+    # Sort docs by their combined RRF score
+    sorted_docs = sorted(rrf_score.items(), key=lambda x: x[1], reverse=True)
+    
+    # Reconstruct document objects (just taking the top k)
+    hybrid_docs = [Document(page_content=content) for content, score in sorted_docs[:k]]
+    
+    return hybrid_docs
+
+
+model = ChatOpenAI(model="gpt-4o")
+chat_history = []
+
+def ask_question(user_query):
+    print(f"\nSearching for: {user_query}")
+    
+    vector_docs = chroma_retriever.invoke(user_query)
+    bm25_docs = bm25_retriever.invoke(user_query)
+
+    hybrid_docs = reciprocal_rank_fusion(vector_docs, bm25_docs, k=5)
+
+    print("\n--- Hybrid Context Used ---")
+    for i, doc in enumerate(hybrid_docs, 1):
+        print(f"Doc {i}: {doc.page_content[:100]}...")
+
+    combined_input = f"""Based on the following documents, please answer this question: {user_query}
+
+    Documents:
+    {chr(10).join([f"- {doc.page_content}" for doc in hybrid_docs])}
+
+    Please provide a clear, helpful answer using only the information from these documents. If you can't find the answer in the documents, say "I don't have enough information to answer that question based on the provided documents."
+    """
+
+    messages = [
+        SystemMessage(content="You are a helpful assistant."),
+        HumanMessage(content=combined_input),
+    ]
+
+    result = model.invoke(messages)
+    answer = result.content
+
+    print(f"\n--- Answer ---\n")
+    print(answer)
+    log_run(user_query, vector_docs, bm25_docs, hybrid_docs, answer)
+
+
+def start_chat():
+    print("========================================")
+    print("🤖 Interactive Hybrid Search RAG Ready!")
+    print("Type 'quit' to exit.")
+    print("========================================")
+
+    while True:
+        query = input("\nYour Question: ")
+        if query.lower() == "quit":
+            print("Goodbye!")
+            break
+
+        if not query.strip():
+            continue
+        ask_question(query)
+
+if __name__ == "__main__":
+    start_chat()
