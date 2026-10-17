@@ -1,0 +1,50 @@
+id,question,expected_answer,source_file,evidence,category
+q01,How many square feet is Microsoft's retail location on Fifth Avenue in New York City?,"22,270 square feet",Microsoft.txt,"five-story glass storefront and is 22,270 square feet",number
+q02,What percentage of Microsoft shares did The Vanguard Group own in early 2024?,8.9%,Microsoft.txt,The Vanguard Group 8.9%,table
+q03,What was the €50 million fine imposed on Google by the French data regulator CNIL in 2019 for?,Breaching the European Union's General Data Protection Regulation,Google.txt,record €50 million fine on Google,simple
+q04,Which company did Google secretly begin Project Nightingale with in 2018?,Ascension,Google.txt,with St. Louis-based healthcare company Ascension,simple
+q05,How much did Microsoft agree to pay for Nuance Communications in April 2021?,Approximately $16 billion,Microsoft.txt,buy Nuance Communications for approximately $16 billion,simple
+q06,When did Google announce that it had retroactively offset all of its carbon emissions since its foundation?,September 2020,Google.txt,retroactively offset all of its carbon emissions,simple
+q07,What open source project did Microsoft release for their UEFI core?,Project Mu,Microsoft.txt,"announced Project Mu, an open source release of the",simple
+q08,Where did Microsoft announce a $3.3 billion investment to build an artificial intelligence hub in May 2024?,Southeast Wisconsin (Racine County),Microsoft.txt,$3.3 billion investment to build an artificial intelligence hub,simple
+q09,Which organization filed a competitive impact statement against Microsoft in July 1994 regarding per-processor licenses?,The Department of Justice's Antitrust Division,Microsoft.txt,Antitrust Division filed a competitive impact statement,simple
+q10,What was the name of the censored version of Google's search engine being developed for China?,Dragonfly,Google.txt,censored version of its search engine (known as Dragonfly),simple
+q11,In what city did Microsoft open its first retail store in October 2009?,"Scottsdale, Arizona",Microsoft.txt,"first retail Microsoft Store opened in Scottsdale, Arizona",simple
+q12,What cloud did Microsoft build for US intelligence agencies?,Azure Government,Microsoft.txt,has ties to the Joint Enterprise Defense Infrastructure,simple
+q13,In what year did Microsoft announce its strategy to become carbon negative by 2030?,2020,Microsoft.txt,strategy to take the company carbon negative by 2030,simple
+q14,Who became the first CEO of Microsoft Gaming?,Phil Spencer,Microsoft.txt,inaugural CEO of the newly established Microsoft Gaming,simple
+q15,Which cybersecurity startup did Google agree to acquire for $32 billion in March 2025?,Wiz,Google.txt,agreed to acquire Wiz,simple
+q16,Which operating system was Microsoft trying to portray as more expensive in its 'Get the Facts' campaign comparing Windows Server 2003?,Linux,Microsoft.txt,Windows Server 2003 to Linux,hard
+q17,How much did Microsoft pay to buy the social network Yammer in 2012?,US$1.2 billion,Microsoft.txt,paid US$1.2 billion to buy the social network Yammer,simple
+q18,"What internal project at Google faced significant backlash, ultimately leading to its cancellation in December 2018?",Project Dragonfly,Google.txt,canceled in December following the backlash,hard
+q19,What was Microsoft's motion-tracking game controller called?,Kinect,Microsoft.txt,a motion-sensing input device made by Microsoft,simple
+q20,"In early 2022, which country's regulatory body fined Alphabet 150 million euros regarding data privacy?",France,Google.txt,CNIL fined Alphabet's Google 150 million euros,hard
+q21,How much did Microsoft invest in the Emirati AI firm G42 in April 2024?,$1.5 billion,Microsoft.txt,$1.5 billion investment in the Emirati AI firm G42,simple
+q22,What is Microsoft's charity arm called?,Microsoft Philanthropies,Microsoft.txt,"Microsoft Philanthropies, an internal charitable organization",simple
+q23,"Looking at the financial data provided, by how much did Google's net income increase from 2013 to 2014?",$1.4 billion,Google.txt,"2013 55.5 12.7 47,756
+2014 66.0 14.1 53,600",hard
+q24,What was the total price of Microsoft's deal to acquire ZeniMax Media?,$8.1 billion,Microsoft.txt,The total price of the deal was $8.1 billion.,simple
+q25,"If you were to visit Microsoft's East Coast headquarters, which US state would you be traveling to?",North Carolina,Microsoft.txt,"East Coast headquarters in Charlotte, North Carolina",hard
+q26,How many subscribers did Netflix gain in the first quarter of 2023?,REFUSE,,,out_of_scope
+q27,When will Apple release the iPhone 17?,REFUSE,,,out_of_scope
+q28,"What was the closing stock price of Tesla on October 15, 2026?",REFUSE,,,out_of_scope
+q29,How much does the Apple Vision Pro cost?,REFUSE,,,out_of_scope
+q30,Who is the current CEO of Netflix?,REFUSE,,,out_of_scope
+q31,How much did Microsoft pay to acquire GitHub?,"$7.5 billion (announced June 4, 2018; closed October 26, 2018)",Microsoft.txt,acquisition of GitHub for $7.5 billion,simple
+q32,"When was Google founded, and by whom?","September 4, 1998, by Larry Page and Sergey Brin",Google.txt,"Google was founded on September 4, 1998",simple
+q33,Where did Nvidia's founders meet to start the company?,A Denny's roadside diner on Berryessa Road in East San Jose (late 1992),Nvidia.txt,Denny's roadside diner on Berryessa Road,simple
+q34,"Who incorporated Tesla, and when?","Martin Eberhard and Marc Tarpenning, July 1, 2003 (as Tesla Motors, Inc.)",Tesla.txt,incorporated in July 2003 by Martin Eberhard,simple
+q35,Who founded Nvidia?,"Jensen Huang, Chris Malachowsky and Curtis Priem",Nvidia.txt,"Nvidia was founded on April 5, 1993",keyword
+q36,What was BackRub?,The original name of Google's search engine; it checked backlinks to estimate a site's importance,Google.txt,because the system checked backlinks,keyword
+q37,"Who made Google's first investment, and how much was it?","Andy Bechtolsheim (co-founder of Sun Microsystems), $100,000, August 1998",Google.txt,"investment of $100,000 from Andy Bechtolsheim",simple
+q38,When did Sundar Pichai become CEO of Google?,"October 24, 2015 (Google); also CEO of Alphabet from December 3, 2019",Google.txt,Pichai was appointed CEO of Google on October 24,messy
+q39,"How much did Tesla raise in its Series A, and how much came from Elon Musk?","US$7.5 million in February 2004, including $6.5 million from Musk",Tesla.txt,the company raised US$7.5 million | including $6.5 million,messy
+q40,"When did SpaceX first reach orbit, and after how many failures?","2008 (September 2008), with Falcon 1, after three failed launch attempts",SpaceX.txt,after three failed launch attempts,messy
+q41,Did Elon Musk found Tesla?,"Not originally: Eberhard and Tarpenning incorporated it in July 2003; Musk led the February 2004 funding round and became chairman; a 2009 settlement lets five people, including Musk, call themselves co-founders",Tesla.txt,incorporated in July 2003 by Martin Eberhard | call themselves co-founders,multi_passage
+q42,What happened to Nvidia's deal to buy Arm?,"Announced September 13, 2020, for $40 billion; abandoned in February 2022 because of significant regulatory challenges",Nvidia.txt,buy Arm from SoftBank Group for $40 | agreed not to move forward with the transaction,multi_passage
+q43,Which companies in these documents are headquartered in Texas?,"SpaceX (Starbase, Texas) and Tesla (Austin, Texas)",SpaceX.txt|Tesla.txt,"headquartered at the Starbase development site | Headquarters Austin, Texas",cross_doc
+q44,"Which was founded first, Microsoft or Nvidia?","Microsoft (April 4, 1975) before Nvidia (April 5, 1993)",Microsoft.txt|Nvidia.txt,"established Microsoft on April 4, 1975 | Nvidia was founded on April 5, 1993",cross_doc
+q45,"Which was the bigger acquisition: Google buying Motorola Mobility, or Microsoft buying LinkedIn?","LinkedIn, $26.2 billion (2016), vs Motorola Mobility, $12.5 billion (2012)",Microsoft.txt|Google.txt,LinkedIn for $26.2 billion in 2016 | acquired Motorola Mobility for $12.5 billion,cross_doc
+q46,When was Apple founded?,REFUSE,,,out_of_scope
+q47,Who is the CEO?,"Ask which company, or list the CEO of each company",,,vague
+q48,How did Google's founders decide which web pages were most important?,PageRank: it judged a site's relevance by the number and importance of pages linking back to it,Google.txt,They called this algorithm PageRank,paraphrase
