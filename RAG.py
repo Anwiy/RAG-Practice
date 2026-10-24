@@ -8,6 +8,7 @@ from langchain_community.document_loaders import DirectoryLoader, TextLoader
 from langchain_text_splitters import CharacterTextSplitter
 from langchain_core.documents import Document
 import os, json, datetime
+from chunking import ACTIVE_SETUP, load_chunks, db_dir
 
 def log_run(query, vector_docs, bm25_docs, hybrid_docs, answer):
     os.makedirs("logs", exist_ok=True)
@@ -25,14 +26,14 @@ def log_run(query, vector_docs, bm25_docs, hybrid_docs, answer):
 
 load_dotenv()
 
-persistent_directory = "db/chroma_db"
+persistent_directory = db_dir(ACTIVE_SETUP)
+if not os.path.exists(persistent_directory):
+    raise SystemExit(f"No vector DB at {persistent_directory}. Run: python ingestion_pipeline.py {ACTIVE_SETUP}")
 
-# Load the same docs and split them (BM25 needs raw chunks in memory)
-loader = DirectoryLoader("docs", glob="*.txt", loader_cls=TextLoader, loader_kwargs={'encoding': 'utf-8'})
-documents = loader.load()
-
-text_splitter = CharacterTextSplitter(chunk_size=800, chunk_overlap=0)
-chunks = text_splitter.split_documents(documents)
+# Chunks come from chunking.py, the same function ingestion uses,
+# so BM25 and the vector DB always see identical chunks.
+chunks = load_chunks(ACTIVE_SETUP)
+print(f"[RAG] setup={ACTIVE_SETUP}  chunks={len(chunks)}  db={persistent_directory}")
 
 # Load embeddings and vector store
 embedding_model = OpenAIEmbeddings(model="text-embedding-3-small")

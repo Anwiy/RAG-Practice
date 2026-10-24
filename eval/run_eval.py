@@ -4,7 +4,8 @@ Scores vector, BM25 and hybrid retrieval against eval/eval_set.csv and reports
 hit@5 and MRR for each. It makes NO LLM calls: this measures retrieval only.
 
 Run from the project folder:
-    python eval/run_eval.py
+    python eval/run_eval.py              # baseline
+    python eval/run_eval.py recursive    # any setup name from chunking.py
 """
 import csv
 import datetime
@@ -14,6 +15,10 @@ import sys
 
 # Let this script import RAG.py, which lives one folder up.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Pick the chunking setup BEFORE importing RAG, because RAG reads it on import.
+SETUP = sys.argv[1] if len(sys.argv) > 1 else "baseline"
+os.environ["RAG_SETUP"] = SETUP
 from RAG import chroma_retriever, bm25_retriever, reciprocal_rank_fusion  # noqa: E402
 
 K = 5
@@ -74,7 +79,7 @@ def retrieve(question):
 def main():
     with open(EVAL_FILE, encoding="utf-8-sig") as f:
         rows = [r for r in csv.DictReader(f) if r["evidence"].strip()]
-    print(f"Scoring {len(rows)} questions (rows without evidence are skipped)\n")
+    print(f"Setup: {SETUP}. Scoring {len(rows)} questions (rows without evidence are skipped)\n")
 
     results = []
     for r in rows:
@@ -94,8 +99,16 @@ def main():
         mrr = sum(1 / x for x in ranks if x) / len(ranks)
         print(f"{name:<10}{hit:<8.2f}{mrr:.2f}")
 
+    # hit@K per category (hybrid), to see WHICH kinds of questions moved
+    print(f"\nhybrid hit@{K} by category")
+    categories = sorted({row["category"] for row in results})
+    for cat in categories:
+        cat_rows = [row for row in results if row["category"] == cat]
+        hit = sum(1 for row in cat_rows if row["hybrid_rank"]) / len(cat_rows)
+        print(f"  {cat:<15}{len(cat_rows):>3}  {hit:.2f}")
+
     os.makedirs("eval/results", exist_ok=True)
-    out = f"eval/results/{datetime.date.today()}_baseline.csv"
+    out = f"eval/results/{datetime.date.today()}_{SETUP}.csv"
     with open(out, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(results[0].keys()))
         writer.writeheader()
