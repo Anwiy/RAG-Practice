@@ -1,12 +1,16 @@
-"""Day 3: retrieval eval.
+"""Retrieval eval (Day 3, extended on Day 5).
 
 Scores vector, BM25 and hybrid retrieval against eval/eval_set.csv and reports
 hit@5 and MRR for each. It makes NO LLM calls: this measures retrieval only.
 
 Run from the project folder:
-    python eval/run_eval.py              # baseline
-    python eval/run_eval.py recursive    # any setup name from chunking.py
+    python eval/run_eval.py                          # clean setup, default settings
+    python eval/run_eval.py baseline                 # any setup name from chunking.py
+    python eval/run_eval.py clean --tokenizer simple # BM25 with bm25_tokenize()
+    python eval/run_eval.py clean --threshold none   # vector search without the 0.5 cut-off
+    python eval/run_eval.py clean --pool 10          # each retriever passes 10 candidates to RRF
 """
+import argparse
 import csv
 import datetime
 import os
@@ -16,9 +20,20 @@ import sys
 # Let this script import RAG.py, which lives one folder up.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Pick the chunking setup BEFORE importing RAG, because RAG reads it on import.
-SETUP = sys.argv[1] if len(sys.argv) > 1 else "baseline"
+# Pick all settings BEFORE importing RAG, because RAG reads them on import.
+parser = argparse.ArgumentParser()
+parser.add_argument("setup", nargs="?", default="clean", help="chunking setup from chunking.py")
+parser.add_argument("--tokenizer", default="simple", choices=["default", "simple"], help="BM25 tokenizer")
+parser.add_argument("--threshold", default="0.5", help='vector similarity cut-off, or "none"')
+parser.add_argument("--pool", type=int, default=5, help="candidates each retriever passes to RRF")
+ARGS = parser.parse_args()
+
+SETUP = ARGS.setup
 os.environ["RAG_SETUP"] = SETUP
+os.environ["RAG_BM25_TOKENIZER"] = ARGS.tokenizer
+os.environ["RAG_THRESHOLD"] = ARGS.threshold
+os.environ["RAG_POOL"] = str(ARGS.pool)
+RUN_NAME = f"{SETUP}_tok-{ARGS.tokenizer}_thr-{ARGS.threshold}_pool-{ARGS.pool}"
 from RAG import chroma_retriever, bm25_retriever, reciprocal_rank_fusion  # noqa: E402
 
 K = 5
@@ -79,7 +94,7 @@ def retrieve(question):
 def main():
     with open(EVAL_FILE, encoding="utf-8-sig") as f:
         rows = [r for r in csv.DictReader(f) if r["evidence"].strip()]
-    print(f"Setup: {SETUP}. Scoring {len(rows)} questions (rows without evidence are skipped)\n")
+    print(f"Run: {RUN_NAME}. Scoring {len(rows)} questions (rows without evidence are skipped)\n")
 
     results = []
     for r in rows:
@@ -108,7 +123,7 @@ def main():
         print(f"  {cat:<15}{len(cat_rows):>3}  {hit:.2f}")
 
     os.makedirs("eval/results", exist_ok=True)
-    out = f"eval/results/{datetime.date.today()}_{SETUP}.csv"
+    out = f"eval/results/{datetime.date.today()}_{RUN_NAME}.csv"
     with open(out, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(results[0].keys()))
         writer.writeheader()

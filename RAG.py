@@ -7,7 +7,7 @@ from langchain_community.retrievers import BM25Retriever
 from langchain_community.document_loaders import DirectoryLoader, TextLoader
 from langchain_text_splitters import CharacterTextSplitter
 from langchain_core.documents import Document
-import os, json, datetime
+import os, re, json, datetime
 from chunking import ACTIVE_SETUP, load_chunks, db_dir
 
 def log_run(query, vector_docs, bm25_docs, hybrid_docs, answer):
@@ -25,6 +25,11 @@ def log_run(query, vector_docs, bm25_docs, hybrid_docs, answer):
 
 
 load_dotenv()
+
+# ---- Retrieval settings (Day 5). The eval sets these through environment variables. ----
+BM25_TOKENIZER = os.getenv("RAG_BM25_TOKENIZER", "simple")  # "default" = LangChain's text.split(), "simple" = bm25_tokenize()
+THRESHOLD = os.getenv("RAG_THRESHOLD", "0.5")                # a similarity cut-off, or "none" to switch it off
+POOL = int(os.getenv("RAG_POOL", "5"))                       # how many candidates EACH retriever passes to RRF
 
 persistent_directory = db_dir(ACTIVE_SETUP)
 if not os.path.exists(persistent_directory):
@@ -47,15 +52,43 @@ db = Chroma(
 # Search for relevant documents
 # query = "How much did Microsoft pay to acquire GitHub?"
 
-chroma_retriever = db.as_retriever(
-    search_type="similarity_score_threshold",
-    search_kwargs={
-        "k": 5,
-        "score_threshold": 0.5  # Only return chunks with cosine similarity ≥ 0.3
-    }
-)
+if THRESHOLD.lower() == "none":
+    chroma_retriever = db.as_retriever(search_type="similarity", search_kwargs={"k": POOL})
+else:
+    chroma_retriever = db.as_retriever(
+        search_type="similarity_score_threshold",
+        search_kwargs={"k": POOL, "score_threshold": float(THRESHOLD)},  # drop chunks below this similarity
+    )
 
-bm25_retriever = BM25Retriever.from_documents(chunks, k=5)
+
+def bm25_tokenize(text):
+    r"""TODO (Day 5, about 2 lines).
+
+    Turn text into the list of words BM25 counts. The default is text.split(), which
+    keeps capitals and punctuation attached, so the query word "Nvidia?" never
+    matches "Nvidia" in the documents.
+
+    Make it:
+      - lowercase the text
+      - return only the runs of letters/digits, dropping punctuation
+
+    bm25_tokenize("Who founded Nvidia?")  -> ["who", "founded", "nvidia"]
+    bm25_tokenize("US$7.5 billion")       -> ["us", "7", "5", "billion"]
+    Hint: re.findall(r"\w+", ...)
+    """
+    text = text.lower()
+    tokens = re.findall(r"\w+", text)
+
+    return tokens
+    # raise NotImplementedError("Write bm25_tokenize() in RAG.py")
+
+
+if BM25_TOKENIZER == "simple":
+    # The SAME function tokenizes the chunks and every query, so they always match.
+    bm25_retriever = BM25Retriever.from_documents(chunks, k=POOL, preprocess_func=bm25_tokenize)
+else:
+    bm25_retriever = BM25Retriever.from_documents(chunks, k=POOL)
+print(f"[RAG] bm25 tokenizer={BM25_TOKENIZER}  threshold={THRESHOLD}  pool={POOL}")
 
 def reciprocal_rank_fusion(vector_docs, bm25_docs, k=5):
     # Reciprocal Rank Fusion (RRF) algorithm

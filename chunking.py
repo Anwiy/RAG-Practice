@@ -27,7 +27,7 @@ SETUPS = {
 }
 
 # RAG.py and the eval pick the setup from this environment variable.
-ACTIVE_SETUP = os.getenv("RAG_SETUP", "baseline")
+ACTIVE_SETUP = os.getenv("RAG_SETUP", "clean")   # Day 4 winner
 
 
 def db_dir(setup):
