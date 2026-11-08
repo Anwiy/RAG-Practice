@@ -30,6 +30,8 @@ load_dotenv()
 BM25_TOKENIZER = os.getenv("RAG_BM25_TOKENIZER", "simple")  # "default" = LangChain's text.split(), "simple" = bm25_tokenize()
 THRESHOLD = os.getenv("RAG_THRESHOLD", "0.5")                # a similarity cut-off, or "none" to switch it off
 POOL = int(os.getenv("RAG_POOL", "5"))                       # how many candidates EACH retriever passes to RRF
+RERANK = os.getenv("RAG_RERANK", "off")               # "on" = rerank fused candidates with a cross-encoder
+RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
 persistent_directory = db_dir(ACTIVE_SETUP)
 if not os.path.exists(persistent_directory):
@@ -112,6 +114,26 @@ def reciprocal_rank_fusion(vector_docs, bm25_docs, k=5):
     
     return hybrid_docs
 
+reranker = None
+if RERANK == "on":
+    from sentence_transformers import CrossEncoder
+    reranker = CrossEncoder(RERANK_MODEL)
+
+def rerank(question, docs, top_n=5):
+    r"""TODO (Day 6, about 4 lines).
+
+    Score every (question, chunk) pair with the cross-encoder, then return the
+    top_n docs, highest score first.
+
+      pairs = [(question, d.page_content) for d in docs]   # one pair per chunk
+      scores = reranker.predict(pairs)                      # one number per pair
+      then sort docs by their score (highest first) and return the first top_n
+    Hint: sorted(zip(docs, scores), key=lambda pair: pair[1], reverse=True)
+    """
+    pairs = [(question, d.page_content) for d in docs]
+    scores = reranker.predict(pairs)
+    sorted_pairs = sorted(zip(docs, scores), key=lambda pair: pair[1], reverse=True)
+    return [doc for doc, score in sorted_pairs][:top_n]
 
 model = ChatOpenAI(model="gpt-4o")
 chat_history = []

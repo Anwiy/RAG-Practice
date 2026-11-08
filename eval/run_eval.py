@@ -9,6 +9,7 @@ Run from the project folder:
     python eval/run_eval.py clean --tokenizer simple # BM25 with bm25_tokenize()
     python eval/run_eval.py clean --threshold none   # vector search without the 0.5 cut-off
     python eval/run_eval.py clean --pool 10          # each retriever passes 10 candidates to RRF
+    python eval/run_eval.py --pool 10 --rerank       # rerank the fused candidates (Day 6)
 """
 import argparse
 import csv
@@ -16,6 +17,7 @@ import datetime
 import os
 import re
 import sys
+import time
 
 # Let this script import RAG.py, which lives one folder up.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -26,6 +28,7 @@ parser.add_argument("setup", nargs="?", default="clean", help="chunking setup fr
 parser.add_argument("--tokenizer", default="simple", choices=["default", "simple"], help="BM25 tokenizer")
 parser.add_argument("--threshold", default="0.5", help='vector similarity cut-off, or "none"')
 parser.add_argument("--pool", type=int, default=5, help="candidates each retriever passes to RRF")
+parser.add_argument("--rerank", action="store_true", help="rerank the fused candidates with a cross-encoder")
 ARGS = parser.parse_args()
 
 SETUP = ARGS.setup
@@ -33,8 +36,9 @@ os.environ["RAG_SETUP"] = SETUP
 os.environ["RAG_BM25_TOKENIZER"] = ARGS.tokenizer
 os.environ["RAG_THRESHOLD"] = ARGS.threshold
 os.environ["RAG_POOL"] = str(ARGS.pool)
-RUN_NAME = f"{SETUP}_tok-{ARGS.tokenizer}_thr-{ARGS.threshold}_pool-{ARGS.pool}"
-from RAG import chroma_retriever, bm25_retriever, reciprocal_rank_fusion  # noqa: E402
+os.environ["RAG_RERANK"] = "on" if ARGS.rerank else "off"
+RUN_NAME = f"{SETUP}_tok-{ARGS.tokenizer}_thr-{ARGS.threshold}_pool-{ARGS.pool}" + ("_rerank" if ARGS.rerank else "")
+from RAG import chroma_retriever, bm25_retriever, reciprocal_rank_fusion, rerank, RERANK, POOL  # noqa: E402
 
 K = 5
 EVAL_FILE = "eval/eval_set.csv"
@@ -80,15 +84,27 @@ def hit_rank(chunks, evidence):
     return None                              # at least one phrase never showed up
 
 
+RERANK_SECONDS = []  # time spent reranking, one entry per question
+
+
 def retrieve(question):
     vector_docs = chroma_retriever.invoke(question)
     bm25_docs = bm25_retriever.invoke(question)
     hybrid_docs = reciprocal_rank_fusion(vector_docs, bm25_docs, k=K)
-    return {
+    out = {
         "vector": [d.page_content for d in vector_docs][:K],
         "bm25": [d.page_content for d in bm25_docs][:K],
         "hybrid": [d.page_content for d in hybrid_docs][:K],
     }
+    if RERANK == "on":
+        # Every unique candidate from both retrievers (up to 2 x POOL), in RRF order.
+        candidates = reciprocal_rank_fusion(vector_docs, bm25_docs, k=2 * POOL)
+        start = time.perf_counter()
+        reranked = rerank(question, candidates, top_n=K)
+        RERANK_SECONDS.append(time.perf_counter() - start)
+        out["candidates"] = [d.page_content for d in candidates]  # the ceiling: is the answer anywhere?
+        out["reranked"] = [d.page_content for d in reranked]
+    return out
 
 
 def main():
@@ -107,19 +123,26 @@ def main():
         results.append(row)
         print(r["id"], {name: row[f"{name}_rank"] or "-" for name in retrieved})
 
+    names = [n for n in ["vector", "bm25", "hybrid", "reranked"] if f"{n}_rank" in results[0]]
     print(f"\n{'retriever':<10}{'hit@' + str(K):<8}MRR")
-    for name in ["vector", "bm25", "hybrid"]:
+    for name in names:
         ranks = [row[f"{name}_rank"] for row in results]
         hit = sum(1 for x in ranks if x) / len(ranks)
         mrr = sum(1 / x for x in ranks if x) / len(ranks)
         print(f"{name:<10}{hit:<8.2f}{mrr:.2f}")
 
-    # hit@K per category (hybrid), to see WHICH kinds of questions moved
-    print(f"\nhybrid hit@{K} by category")
+    if "candidates_rank" in results[0]:
+        found = sum(1 for row in results if row["candidates_rank"]) / len(results)
+        print(f"\nceiling: answer anywhere in the candidates (up to {2 * POOL}): {found:.2f}")
+        print(f"rerank time: {sum(RERANK_SECONDS) / len(RERANK_SECONDS):.2f} s per question on average")
+
+    # hit@K per category, to see WHICH kinds of questions moved
+    best = "reranked" if "reranked_rank" in results[0] else "hybrid"
+    print(f"\n{best} hit@{K} by category")
     categories = sorted({row["category"] for row in results})
     for cat in categories:
         cat_rows = [row for row in results if row["category"] == cat]
-        hit = sum(1 for row in cat_rows if row["hybrid_rank"]) / len(cat_rows)
+        hit = sum(1 for row in cat_rows if row[f"{best}_rank"]) / len(cat_rows)
         print(f"  {cat:<15}{len(cat_rows):>3}  {hit:.2f}")
 
     os.makedirs("eval/results", exist_ok=True)
