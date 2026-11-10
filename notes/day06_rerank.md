@@ -23,9 +23,9 @@ Reranker: `cross-encoder/ms-marco-MiniLM-L-6-v2`. Settings: clean, simple tokeni
 |---|---|---|---|---|---|
 | Day 5 winner (hybrid, pool 5) | 0.83 | 0.72 | 26 | n/a | none |
 | hybrid, pool 10 | 0.83 | 0.70 | 25 | 0.83 (up to 20 candidates) | n/a |
-| **hybrid + rerank, pool 10** | 0.83 | **0.74** | **27** | 0.83 | _fill in_ |
+| **hybrid + rerank, pool 10** | 0.83 | **0.74** | **27** | 0.83 | 1.29 |
 | hybrid, pool 20 | 0.83 | 0.70 | 25 | 0.90 (up to 40 candidates) | n/a |
-| **hybrid + rerank, pool 20** | **0.85** | **0.74** | **27** | 0.90 | _fill in_ |
+| **hybrid + rerank, pool 20** | **0.85** | **0.74** | **27** | 0.90 | 2.10 |
 
 ## What I found
 
