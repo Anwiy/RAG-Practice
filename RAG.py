@@ -135,8 +135,32 @@ def rerank(question, docs, top_n=5):
     sorted_pairs = sorted(zip(docs, scores), key=lambda pair: pair[1], reverse=True)
     return [doc for doc, score in sorted_pairs][:top_n]
 
-model = ChatOpenAI(model="gpt-4o")
+model = ChatOpenAI(model="gpt-4o", temperature=0)
 chat_history = []
+
+
+def generate_answer(question, docs):
+    """Build the prompt from the retrieved chunks and ask GPT-4o.
+
+    Used by the chat (ask_question) AND by eval/run_answer_eval.py,
+    so the eval always tests the exact prompt the chat uses.
+    """
+    combined_input = f"""Based on the following documents, please answer this question: {question}
+
+    Documents:
+    {chr(10).join([f"- {doc.page_content}" for doc in docs])}
+
+    Please provide a clear, helpful answer using only the information from these documents. If you can't find the answer in the documents, say "I don't have enough information to answer that question based on the provided documents."
+    """
+
+    messages = [
+        SystemMessage(content="You are a helpful assistant."),
+        HumanMessage(content=combined_input),
+    ]
+
+    result = model.invoke(messages)
+    return result.content
+
 
 def ask_question(user_query):
     print(f"\nSearching for: {user_query}")
@@ -150,21 +174,7 @@ def ask_question(user_query):
     for i, doc in enumerate(hybrid_docs, 1):
         print(f"Doc {i}: {doc.page_content[:100]}...")
 
-    combined_input = f"""Based on the following documents, please answer this question: {user_query}
-
-    Documents:
-    {chr(10).join([f"- {doc.page_content}" for doc in hybrid_docs])}
-
-    Please provide a clear, helpful answer using only the information from these documents. If you can't find the answer in the documents, say "I don't have enough information to answer that question based on the provided documents."
-    """
-
-    messages = [
-        SystemMessage(content="You are a helpful assistant."),
-        HumanMessage(content=combined_input),
-    ]
-
-    result = model.invoke(messages)
-    answer = result.content
+    answer = generate_answer(user_query, hybrid_docs)
 
     print(f"\n--- Answer ---\n")
     print(answer)
