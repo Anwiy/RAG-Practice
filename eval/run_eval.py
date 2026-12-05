@@ -29,7 +29,11 @@ parser.add_argument("--tokenizer", default="simple", choices=["default", "simple
 parser.add_argument("--threshold", default="0.5", help='vector similarity cut-off, or "none"')
 parser.add_argument("--pool", type=int, default=5, help="candidates each retriever passes to RRF")
 parser.add_argument("--rerank", action="store_true", help="rerank the fused candidates with a cross-encoder")
+parser.add_argument("--decompose", action="store_true", help="split multi-part questions into sub-questions (Day 9)")
+parser.add_argument("--hyde", action="store_true", help="vector search with a hypothetical answer passage (Day 9)")
 ARGS = parser.parse_args()
+if ARGS.rerank + ARGS.decompose + ARGS.hyde > 1:
+    raise SystemExit("Use only one of --rerank, --decompose, --hyde: one change per experiment.")
 
 SETUP = ARGS.setup
 os.environ["RAG_SETUP"] = SETUP
@@ -37,8 +41,14 @@ os.environ["RAG_BM25_TOKENIZER"] = ARGS.tokenizer
 os.environ["RAG_THRESHOLD"] = ARGS.threshold
 os.environ["RAG_POOL"] = str(ARGS.pool)
 os.environ["RAG_RERANK"] = "on" if ARGS.rerank else "off"
-RUN_NAME = f"{SETUP}_tok-{ARGS.tokenizer}_thr-{ARGS.threshold}_pool-{ARGS.pool}" + ("_rerank" if ARGS.rerank else "")
-from RAG import chroma_retriever, bm25_retriever, reciprocal_rank_fusion, rerank, RERANK, POOL  # noqa: E402
+os.environ["RAG_DECOMPOSE"] = "on" if ARGS.decompose else "off"
+os.environ["RAG_HYDE"] = "on" if ARGS.hyde else "off"
+RUN_NAME = (f"{SETUP}_tok-{ARGS.tokenizer}_thr-{ARGS.threshold}_pool-{ARGS.pool}"
+            + ("_rerank" if ARGS.rerank else "") + ("_decomp" if ARGS.decompose else "") + ("_hyde" if ARGS.hyde else ""))
+from RAG import (  # noqa: E402
+    chroma_retriever, bm25_retriever, reciprocal_rank_fusion, rerank, RERANK, POOL, retrieve_decomposed, DECOMPOSE,
+    retrieve_hyde, HYDE,
+)
 
 K = 5
 EVAL_FILE = "eval/eval_set.csv"
@@ -104,6 +114,16 @@ def retrieve(question):
         RERANK_SECONDS.append(time.perf_counter() - start)
         out["candidates"] = [d.page_content for d in candidates]  # the ceiling: is the answer anywhere?
         out["reranked"] = [d.page_content for d in reranked]
+    if DECOMPOSE == "on":
+        # The fused top 5 across all sub-questions: exactly what the generator would see.
+        sub_questions, decomposed = retrieve_decomposed(question, k=K)
+        out["decomposed"] = [d.page_content for d in decomposed]
+        out["sub_questions"] = sub_questions  # not a chunk list; main() takes it out before scoring
+    if HYDE == "on":
+        passage, hyde_vector_docs, hyde_docs = retrieve_hyde(question, k=K)
+        out["hyde_vector"] = [d.page_content for d in hyde_vector_docs][:K]  # compare with the "vector" row
+        out["hyde"] = [d.page_content for d in hyde_docs]                     # what the generator would see
+        out["hyde_passage"] = passage  # not a chunk list; main() takes it out before scoring
     return out
 
 
@@ -116,20 +136,27 @@ def main():
     for r in rows:
         evidence = [normalize(e) for e in r["evidence"].split("|")]
         retrieved = retrieve(r["question"])
+        sub_questions = retrieved.pop("sub_questions", None)
+        hyde_passage = retrieved.pop("hyde_passage", None)
         row = {"id": r["id"], "category": r["category"]}
         for name, chunks in retrieved.items():
             rank = hit_rank([normalize(c) for c in chunks], evidence)
             row[f"{name}_rank"] = rank if rank else ""
+        if sub_questions is not None:
+            row["sub_questions"] = " || ".join(sub_questions)
+        if hyde_passage is not None:
+            row["hyde_passage"] = " ".join(hyde_passage.split())
         results.append(row)
-        print(r["id"], {name: row[f"{name}_rank"] or "-" for name in retrieved})
+        print(r["id"], {name: row[f"{name}_rank"] or "-" for name in retrieved},
+              f"subs={sub_questions}" if sub_questions is not None else "")
 
-    names = [n for n in ["vector", "bm25", "hybrid", "reranked"] if f"{n}_rank" in results[0]]
-    print(f"\n{'retriever':<10}{'hit@' + str(K):<8}MRR")
+    names = [n for n in ["vector", "bm25", "hybrid", "reranked", "decomposed", "hyde_vector", "hyde"] if f"{n}_rank" in results[0]]
+    print(f"\n{'retriever':<12}{'hit@' + str(K):<8}MRR")
     for name in names:
         ranks = [row[f"{name}_rank"] for row in results]
         hit = sum(1 for x in ranks if x) / len(ranks)
         mrr = sum(1 / x for x in ranks if x) / len(ranks)
-        print(f"{name:<10}{hit:<8.2f}{mrr:.2f}")
+        print(f"{name:<12}{hit:<8.2f}{mrr:.2f}")
 
     if "candidates_rank" in results[0]:
         found = sum(1 for row in results if row["candidates_rank"]) / len(results)
@@ -137,7 +164,7 @@ def main():
         print(f"rerank time: {sum(RERANK_SECONDS) / len(RERANK_SECONDS):.2f} s per question on average")
 
     # hit@K per category, to see WHICH kinds of questions moved
-    best = "reranked" if "reranked_rank" in results[0] else "hybrid"
+    best = next(n for n in ["hyde", "decomposed", "reranked", "hybrid"] if f"{n}_rank" in results[0])
     print(f"\n{best} hit@{K} by category")
     categories = sorted({row["category"] for row in results})
     for cat in categories:

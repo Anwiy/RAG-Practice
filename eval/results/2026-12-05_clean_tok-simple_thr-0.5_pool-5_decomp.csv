@@ -1,0 +1,42 @@
+id,category,vector_rank,bm25_rank,hybrid_rank,decomposed_rank,sub_questions
+q01,number,1,1,1,1,How many square feet is Microsoft's retail location on Fifth Avenue in New York City?
+q02,table,1,1,1,1,What percentage of Microsoft shares did The Vanguard Group own in early 2024?
+q03,simple,1,1,1,1,What was the €50 million fine imposed on Google by the French data regulator CNIL in 2019 for?
+q04,simple,1,1,1,1,Which company did Google secretly begin Project Nightingale with in 2018?
+q05,simple,1,1,1,1,How much did Microsoft agree to pay for Nuance Communications in April 2021?
+q06,simple,1,1,1,1,When did Google announce that it had retroactively offset all of its carbon emissions since its foundation?
+q07,simple,3,1,2,2,What open source project did Microsoft release for their UEFI core?
+q08,simple,1,1,1,1,Where did Microsoft announce a $3.3 billion investment to build an artificial intelligence hub in May 2024?
+q09,simple,1,1,1,1,Which organization filed a competitive impact statement against Microsoft in July 1994 regarding per-processor licenses?
+q10,simple,1,1,1,1,What was the name of the censored version of Google's search engine being developed for China?
+q11,simple,2,2,2,2,In what city did Microsoft open its first retail store in October 2009?
+q12,simple,3,1,1,1,What cloud did Microsoft build for US intelligence agencies?
+q13,simple,1,1,1,1,In what year did Microsoft announce its strategy to become carbon negative by 2030?
+q14,simple,2,3,1,1,Who became the first CEO of Microsoft Gaming?
+q15,simple,1,1,1,1,Which cybersecurity startup did Google agree to acquire for $32 billion in March 2025?
+q16,hard,1,1,1,2,What operating system was Microsoft trying to portray as more expensive in its 'Get the Facts' campaign? || What is Windows Server 2003?
+q17,simple,1,1,1,1,How much did Microsoft pay to buy Yammer in 2012?
+q18,hard,3,1,1,1,"What internal project at Google faced significant backlash, ultimately leading to its cancellation in December 2018?"
+q19,simple,1,1,1,1,What was Microsoft's motion-tracking game controller called?
+q20,hard,2,1,1,1,Which country's regulatory body fined Alphabet 150 million euros regarding data privacy in early 2022?
+q21,simple,1,1,1,1,How much did Microsoft invest in the Emirati AI firm G42 in April 2024?
+q22,simple,1,,1,1,What is Microsoft's charity arm called?
+q23,hard,,,,,By how much did Google's net income increase from 2013 to 2014?
+q24,simple,1,1,1,1,What was the total price of Microsoft's deal to acquire ZeniMax Media?
+q25,hard,1,1,1,1,"If you were to visit Microsoft's East Coast headquarters, which US state would you be traveling to?"
+q31,simple,1,2,1,1,How much did Microsoft pay to acquire GitHub?
+q32,simple,3,5,2,2,"When was Google founded, and by whom?"
+q33,simple,,,,,Where did Nvidia's founders meet to start the company?
+q34,simple,2,2,2,1,Who incorporated Tesla? || When was Tesla incorporated?
+q35,keyword,2,1,1,1,Who founded Nvidia?
+q36,keyword,1,1,1,1,What was BackRub?
+q37,simple,2,,3,3,Who made Google's first investment? || How much was Google's first investment?
+q38,messy,1,,3,3,When did Sundar Pichai become CEO of Google?
+q39,messy,,,,,How much did Tesla raise in its Series A? || How much of the Series A funding came from Elon Musk?
+q40,messy,,,,,When did SpaceX first reach orbit? || How many failures did SpaceX have before reaching orbit?
+q41,multi_passage,,,,,Did Elon Musk found Tesla?
+q42,multi_passage,2,2,2,2,What happened to Nvidia's deal to buy Arm?
+q43,cross_doc,,,,,Which companies are headquartered in Texas?
+q44,cross_doc,,,,,When was Microsoft founded? || When was Nvidia founded?
+q45,cross_doc,,4,5,4,What was the size of the acquisition when Google bought Motorola Mobility? || What was the size of the acquisition when Microsoft bought LinkedIn?
+q48,paraphrase,2,4,1,1,How did Google's founders decide which web pages were most important?

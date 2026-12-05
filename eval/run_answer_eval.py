@@ -30,19 +30,27 @@ parser.add_argument("--tokenizer", default="simple", choices=["default", "simple
 parser.add_argument("--threshold", default="0.5", help='vector similarity cut-off, or "none"')
 parser.add_argument("--pool", type=int, default=5, help="candidates each retriever passes to RRF")
 parser.add_argument("--rerank", action="store_true", help="rerank the fused candidates with a cross-encoder")
+parser.add_argument("--decompose", action="store_true", help="split multi-part questions into sub-questions (Day 9)")
+parser.add_argument("--hyde", action="store_true", help="vector search with a hypothetical answer passage (Day 9)")
 ARGS = parser.parse_args()
+if ARGS.rerank + ARGS.decompose + ARGS.hyde > 1:
+    raise SystemExit("Use only one of --rerank, --decompose, --hyde: one change per experiment.")
 
 os.environ["RAG_SETUP"] = ARGS.setup
 os.environ["RAG_BM25_TOKENIZER"] = ARGS.tokenizer
 os.environ["RAG_THRESHOLD"] = ARGS.threshold
 os.environ["RAG_POOL"] = str(ARGS.pool)
 os.environ["RAG_RERANK"] = "on" if ARGS.rerank else "off"
-RUN_NAME = f"{ARGS.setup}_tok-{ARGS.tokenizer}_thr-{ARGS.threshold}_pool-{ARGS.pool}" + ("_rerank" if ARGS.rerank else "")
+os.environ["RAG_DECOMPOSE"] = "on" if ARGS.decompose else "off"
+os.environ["RAG_HYDE"] = "on" if ARGS.hyde else "off"
+RUN_NAME = (f"{ARGS.setup}_tok-{ARGS.tokenizer}_thr-{ARGS.threshold}_pool-{ARGS.pool}"
+            + ("_rerank" if ARGS.rerank else "") + ("_decomp" if ARGS.decompose else "") + ("_hyde" if ARGS.hyde else ""))
 
 from langchain_openai import ChatOpenAI  # noqa: E402
 from langchain_core.messages import HumanMessage  # noqa: E402
 from RAG import (  # noqa: E402
     chroma_retriever, bm25_retriever, reciprocal_rank_fusion, rerank, RERANK, POOL, generate_answer,
+    retrieve_decomposed, DECOMPOSE, retrieve_hyde, HYDE,
 )
 
 EVAL_FILE = "eval/eval_set.csv"
@@ -162,13 +170,18 @@ def judge(prompt):
 
 
 def retrieve_top5(question):
-    """The same top 5 chunks the chat would send to GPT-4o."""
+    """The same top 5 chunks the chat would send to GPT-4o. Returns (sub_questions or None, docs, hyde_passage or None)."""
+    if DECOMPOSE == "on":
+        return (*retrieve_decomposed(question, k=K), None)
+    if HYDE == "on":
+        passage, _, docs = retrieve_hyde(question, k=K)
+        return None, docs, passage
     vector_docs = chroma_retriever.invoke(question)
     bm25_docs = bm25_retriever.invoke(question)
     if RERANK == "on":
         candidates = reciprocal_rank_fusion(vector_docs, bm25_docs, k=2 * POOL)
-        return rerank(question, candidates, top_n=K)
-    return reciprocal_rank_fusion(vector_docs, bm25_docs, k=K)
+        return None, rerank(question, candidates, top_n=K), None
+    return None, reciprocal_rank_fusion(vector_docs, bm25_docs, k=K), None
 
 
 def main():
@@ -181,7 +194,7 @@ def main():
 
     results = []
     for i, r in enumerate(rows, 1):
-        docs = retrieve_top5(r["question"])
+        sub_questions, docs, hyde_passage = retrieve_top5(r["question"])
         answer = generate_answer(r["question"], docs)
         chunks = "\n\n".join(f"[Chunk {n}]\n{d.page_content}" for n, d in enumerate(docs, 1))
 
@@ -194,6 +207,8 @@ def main():
             "expected_answer": r["expected_answer"], "answer": answer,
             "correctness": c_verdict, "correctness_reason": c_reason,
             "faithfulness": f_verdict, "faithfulness_reason": f_reason,
+            "sub_questions": " || ".join(sub_questions) if sub_questions else "",
+            "hyde_passage": " ".join(hyde_passage.split()) if hyde_passage else "",
             "human_label": "",  # spot check: write CORRECT / PARTIAL / INCORRECT yourself for 10 rows
         })
         print(f"[{i:>2}/{len(rows)}] {r['id']}  {c_verdict:<9} {f_verdict}")
