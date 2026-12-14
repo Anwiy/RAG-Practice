@@ -1,0 +1,42 @@
+id,category,vector_rank,bm25_rank,hybrid_rank,recall_list,recall,recall_claims,recall_missing,recall_reason
+q01,number,1,1,1,hybrid,1.0,1/1,,"The chunk explicitly states the size of Microsoft's retail location on Fifth Avenue in New York City as 22,270 square feet, which directly answers the question."
+q02,table,1,1,1,hybrid,1.0,1/1,,The percentage of Microsoft shares owned by The Vanguard Group in early 2024 is explicitly stated in Chunk 1.
+q03,simple,1,1,1,hybrid,1.0,1/1,,"The CHUNKS explicitly state that the €50 million fine was imposed on Google by CNIL for breaching the European Union's General Data Protection Regulation, which directly answers the question."
+q04,simple,1,1,1,hybrid,1.0,1/1,,"The chunk explicitly states that Google began Project Nightingale with Ascension in 2018, which directly answers the question."
+q05,simple,1,1,1,hybrid,1.0,1/1,,"The chunk explicitly states the amount Microsoft agreed to pay for Nuance Communications in April 2021, which is the information asked by the question."
+q06,simple,1,1,1,hybrid,1.0,1/1,,The claim about Google's announcement in September 2020 regarding offsetting all carbon emissions since its foundation is explicitly supported by Chunk 1.
+q07,simple,3,1,2,hybrid,1.0,1/1,,"Chunk 2 explicitly states that Microsoft announced Project Mu as an open source release of their UEFI core, which directly answers the question."
+q08,simple,1,1,1,hybrid,1.0,2/2,,"Both claims are explicitly supported by the information in Chunk 1, which states the location of the AI hub investment and the county where the announcement was made."
+q09,simple,1,1,1,hybrid,1.0,1/1,,"The claim is fully supported by Chunk 1, which explicitly states that the Department of Justice's Antitrust Division filed a competitive impact statement against Microsoft in July 1994 regarding per-processor licenses."
+q10,simple,1,1,1,hybrid,1.0,1/1,,The name 'Dragonfly' for the censored version of Google's search engine for China is explicitly mentioned in Chunk 1.
+q11,simple,2,2,2,hybrid,1.0,1/1,,"The chunk explicitly states that the first retail Microsoft Store opened in Scottsdale, Arizona on October 22, 2009, which directly answers the question."
+q12,simple,3,1,1,hybrid,1.0,1/1,,"The chunk explicitly states that Microsoft partnered with US intelligence agencies to develop Azure Government, which directly answers the question."
+q13,simple,1,1,1,hybrid,1.0,1/1,,The chunk explicitly states that Microsoft announced its strategy to become carbon negative by 2030 in January 2020.
+q14,simple,2,3,1,hybrid,1.0,1/1,,"The chunk explicitly states that Phil Spencer was named the inaugural CEO of the Microsoft Gaming division, directly answering the question."
+q15,simple,1,1,1,hybrid,1.0,1/1,,"The chunk explicitly states that Google agreed to acquire Wiz for $32 billion in March 2025, which directly answers the question."
+q16,hard,1,1,1,hybrid,1.0,1/1,,"Chunk 1 explicitly states that Microsoft's studies compared the TCO of Windows Server 2003 to Linux, concluding that Windows had lower costs, which implies that Linux was portrayed as more expensive."
+q17,simple,1,1,1,hybrid,1.0,1/1,,The claim about the amount Microsoft paid to buy Yammer in 2012 is explicitly supported by the information in Chunk 1.
+q18,hard,3,1,1,hybrid,1.0,2/2,,Both claims about Project Dragonfly facing backlash and its cancellation in December 2018 are explicitly supported by the information in Chunk 1.
+q19,simple,1,1,1,hybrid,1.0,1/1,,"The CHUNKS explicitly state that Kinect is a motion-sensing input device made by Microsoft and designed as a video game controller, which directly answers the question."
+q20,hard,2,1,1,hybrid,1.0,1/1,,"The chunk explicitly states that France's data privacy regulatory body fined Alphabet 150 million euros in early 2022, which directly answers the question."
+q21,simple,1,1,1,hybrid,1.0,1/1,,"The chunk explicitly states the amount Microsoft invested in G42 in April 2024, which directly answers the question."
+q22,simple,1,,1,hybrid,1.0,1/1,,"The chunk explicitly states the name of Microsoft's charity arm as Microsoft Philanthropies, which directly answers the question."
+q23,hard,,,,hybrid,0.0,0/1,Google's net income increased by $1.4 billion from 2013 to 2014.,"The chunks do not provide any information about Google's net income for the years 2013 and 2014, so the increase of $1.4 billion cannot be verified."
+q24,simple,1,1,1,hybrid,1.0,1/1,,"The chunk explicitly states the total price of the deal as $8.1 billion, which directly answers the question."
+q25,hard,1,1,1,hybrid,1.0,1/1,,"The chunk explicitly states that Microsoft's East Coast headquarters is in Charlotte, North Carolina, which directly answers the question."
+q31,simple,1,2,1,hybrid,1.0,1/1,,"The chunk explicitly states the acquisition amount of $7.5 billion, which directly answers the question. The announcement and closing dates are not needed to answer the question and are therefore omitted."
+q32,simple,3,5,2,hybrid,1.0,2/2,,Both claims regarding the founding date and founders of Google are explicitly supported by Chunk 2.
+q33,simple,,,,hybrid,1.0,1/1,,The CHUNKS explicitly mention the Denny's on Berryessa Road in East San Jose as the location where Nvidia's founders met to start the company. The specific time 'late 1992' is not needed as the question only asks for the location.
+q34,simple,2,2,2,hybrid,1.0,2/2,,Both claims regarding who incorporated Tesla and the date of incorporation are explicitly supported by the information in Chunk 1.
+q35,keyword,2,1,1,hybrid,1.0,3/3,,"All three founders of Nvidia, Jensen Huang, Chris Malachowsky, and Curtis Priem, are explicitly mentioned in Chunk 2 as the founders of the company."
+q36,keyword,1,1,1,hybrid,0.5,1/2,BackRub was the original name of Google's search engine.,"The CHUNKS provide information about BackRub checking backlinks to estimate site importance, but they do not explicitly state that BackRub was the original name of Google's search engine."
+q37,simple,2,,3,hybrid,1.0,2/2,,"Chunk 3 explicitly states both the investor (Andy Bechtolsheim) and the amount ($100,000) of Google's first investment, which directly answers the question."
+q38,messy,1,,3,hybrid,1.0,1/1,,"The exact date when Sundar Pichai became CEO of Google is explicitly stated in Chunk 3. The question does not ask about his role at Alphabet, so that information is omitted."
+q39,messy,,,,hybrid,0.0,0/2,Tesla raised US$7.5 million in its Series A. | Elon Musk contributed $6.5 million to Tesla's Series A.,"The chunks do not provide any information about the total amount Tesla raised in its Series A or the specific contribution from Elon Musk. The chunks mention other funding rounds and Musk's involvement, but not the Series A details."
+q40,messy,,,,hybrid,0.5,1/2,SpaceX reached orbit after three failed launch attempts.,"The date of SpaceX first reaching orbit is supported by Chunk 1. However, the number of failed launch attempts before reaching orbit is not mentioned in any of the chunks."
+q41,multi_passage,,,,hybrid,0.667,2/3,"A 2009 settlement allows five people, including Musk, to call themselves co-founders.","The chunks confirm that Tesla was incorporated by Eberhard and Tarpenning in July 2003 and that Musk led the first funding round and became chairman in February 2004. However, there is no information in the chunks about the 2009 settlement allowing Musk and others to call themselves co-founders."
+q42,multi_passage,2,2,2,hybrid,1.0,2/2,,Both claims are explicitly supported by the chunks. The announcement date and the reason for abandoning the deal are directly stated.
+q43,cross_doc,,,,hybrid,1.0,2/2,,Both SpaceX and Tesla are explicitly stated to be headquartered in Texas in the provided chunks. SpaceX is mentioned in Chunk 1 and Tesla in Chunk 3.
+q44,cross_doc,,,,hybrid,0.0,0/1,Microsoft was founded before Nvidia.,"The chunks provide the founding year of Nvidia as 1993 but do not provide any information about Microsoft's founding year. Therefore, the comparison of which company was founded first cannot be supported by the provided chunks."
+q45,cross_doc,,4,5,hybrid,1.0,3/3,,"The chunks provide the acquisition amounts for both Motorola Mobility and LinkedIn, allowing for the comparison that LinkedIn's acquisition was larger."
+q48,paraphrase,2,4,1,hybrid,1.0,2/2,,Both claims about how PageRank judged a site's relevance are explicitly supported by the information in Chunk 1.

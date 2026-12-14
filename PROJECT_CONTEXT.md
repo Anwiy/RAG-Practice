@@ -2,7 +2,7 @@
 
 > **Read this whole file before doing anything in this repo.** It is the single source of truth for the project's goals, schedule, current state, every decision made so far (with the reasons), the working rules between the learner and the AI mentor, and what comes next. It was written so that any AI assistant (Claude, Codex, Antigravity, or another) can continue the mentoring exactly where it stopped, in the same style.
 >
-> Last updated: **2026-12-05 17:18 (UTC+07:00)**, after Day 9. Current position: **Day 9 done, Day 10 next.**
+> Last updated: **2026-12-14 22:30 (UTC+07:00)**, after Day 10. Current position: **Day 10 done, Day 11 next.**
 >
 > **Standing rule:** every suggestion, goal or schedule the mentor gives, and every decision the learner makes, is appended with a timestamp to the **Session log (§20) at the end of this file**.
 
@@ -191,9 +191,10 @@ RAG-BEGINNER/
 ### 6.1 Pipeline
 ```
 docs/*.txt
-  │  chunking.load_chunks("clean"): remove Notes/References section, RecursiveCharacterTextSplitter(800, overlap 150)
+  │  chunking.load_chunks("clean_context"): remove Notes/References section, RecursiveCharacterTextSplitter(800, overlap 150),
+  │  then gpt-4o-mini writes 1–2 situating sentences per chunk (cached in db/contexts_clean_context.json) and prepends them
   ▼
-658 chunks ──► ingestion_pipeline.py ──► Chroma (db/chroma_clean), cosine, text-embedding-3-small
+658 chunks ──► ingestion_pipeline.py clean_context ──► Chroma (db/chroma_clean_context), cosine, text-embedding-3-small
   │
   ├─► BM25Retriever (in memory, built at RAG.py import, tokenizer = bm25_tokenize: lowercase + \w+ runs)
   │
@@ -201,18 +202,19 @@ question
   ├─► vector search: top POOL chunks with relevance score >= 0.5 (may return 0 chunks)
   ├─► BM25: top POOL chunks
   ▼
-Reciprocal Rank Fusion (score 1/(rank+60) summed across lists, rank counted from 0) → top 5
+Reciprocal Rank Fusion (score 1/(rank+60) summed across lists, rank counted from 0) → top 5 (original Documents, metadata kept)
   │   (optional, OFF: fuse 2×POOL candidates, cross-encoder rerank → top 5)
   ▼
-generate_answer(question, top5) → GPT-4o (temperature 0) with "use only these documents / say you don't have enough information"
+generate_answer(question, top5) → GPT-4o (temperature 0), chunks numbered "[n] (File.txt)", "use only these documents /
+  │  say you don't have enough information" + learner's CITATION_RULES (cite [n] after each claim)
   ▼
-answer (chat prints it and logs to logs/runs.jsonl)
+answer with [n] citations (chat prints it, a Sources list of the cited chunks and the cost; logs to logs/runs.jsonl)
 ```
 
-### 6.2 Current defaults (the "Day 5 winner" + Day 8 settings)
+### 6.2 Current defaults (Day 5 winner + Day 8 settings + Day 10 contexts and citations)
 | Setting | Value | Where set | Why |
 |---|---|---|---|
-| Chunking setup | `clean` (recursive splitter, 800 chars, 150 overlap, references removed) | `chunking.ACTIVE_SETUP` (env `RAG_SETUP`) | Day 4 winner (D-13) |
+| Chunking setup | **`clean_context`** (= `clean`: recursive 800/150, references removed, **+ gpt-4o-mini context per chunk**) | `chunking.ACTIVE_SETUP` (env `RAG_SETUP`); also the default `setup` of both eval scripts | Day 10 winner (D-39); `clean` was the Day 4 winner (D-13) |
 | BM25 tokenizer | `simple` (lowercase, strip punctuation) | `RAG.BM25_TOKENIZER` (env `RAG_BM25_TOKENIZER`) | Day 5: BM25 0.59 → 0.76 (D-16) |
 | Vector threshold | 0.5 relevance | `RAG.THRESHOLD` (env `RAG_THRESHOLD`; `"none"` disables) | Kept for refusals (D-17) |
 | Pool | 5 per retriever | `RAG.POOL` (env `RAG_POOL`) | Bigger pool gave nothing without reranking (D-18) |
@@ -221,21 +223,25 @@ answer (chat prints it and logs to logs/runs.jsonl)
 | HyDE | **off** | `RAG.HYDE` (env `RAG_HYDE`), flag `--hyde` | better vector ranking, no coverage gain (D-35) |
 | Rewriter / HyDE model | gpt-4o-mini, temperature 0 | `RAG.REWRITE_MODEL` | cheap, used only when decomposition or HyDE is on |
 | Generator | gpt-4o, temperature 0 | `RAG.model` | Less run-to-run noise (D-30) |
+| Citations | **on**: numbered `[n] (File.txt)` chunks + `CITATION_RULES` | `RAG.generate_answer` | Day 10 (D-40) |
+| Context writer | gpt-4o-mini, window 3,000 chars around the chunk | `chunking.CONTEXT_MODEL`, `CONTEXT_WINDOW` | only runs at ingestion; cached |
 
-**Headline numbers with these defaults:** retrieval hybrid hit@5 **0.83**, MRR **0.72**; answer correctness **0.92** (judge v2), faithfulness **0.96**, out-of-scope refused **6/6**.
+**Headline numbers with these defaults (Day 10):** retrieval hybrid hit@5 **0.88**, MRR **0.72**, context recall **0.94** (full 0.90); answer correctness **0.94** (judge v2; ≈0.93 without q44's memory answer), faithfulness **0.96**, out-of-scope refused **6/6**, every in-scope answer cited.
 
 ### 6.3 Code details worth knowing
 - **`RAG.py`** builds everything **at import time** (DB connection, chunk loading, BM25, optional reranker). That is why the eval scripts set environment variables *before* `from RAG import ...`.
 - `RAG.py` exits with a helpful message if the setup's DB folder doesn't exist (`Run: python ingestion_pipeline.py <setup>`).
 - `bm25_tokenize(text)`: `re.findall(r"\w+", text.lower())`, written by the learner on Day 5. Used for both chunks and queries via `preprocess_func`.
-- `reciprocal_rank_fusion(vector_docs, bm25_docs, k=5)`: dedups by `page_content`, returns new `Document(page_content=...)` objects. **It drops metadata (the source file).** Its `k` parameter means "how many to return"; the RRF constant 60 is hard-coded. Ranks start at 0 so it uses `1/(rank+60)` instead of the textbook `1/(rank+1+60)` (ordering is identical).
+- `reciprocal_rank_fusion(vector_docs, bm25_docs, k=5)`: dedups by `page_content`. Until Day 10 it returned new `Document(page_content=...)` objects and dropped metadata; **since Day 10 it returns the first original Document seen for each text, so `metadata["source"]` survives**. Its `k` parameter means "how many to return"; the RRF constant 60 is hard-coded. Ranks start at 0 so it uses `1/(rank+60)` instead of the textbook `1/(rank+1+60)` (ordering is identical).
 - `rerank(question, docs, top_n=5)`: written by the learner on Day 6: `reranker.predict([(question, d.page_content) ...])`, sort descending, return top_n. The `CrossEncoder` is only loaded when `RERANK == "on"`.
 - `generate_answer(question, docs)`: added Day 8 so the chat and the answer eval use the **exact same prompt**.
 - Day 9: `reciprocal_rank_fusion(*ranked_lists, k=5)` now fuses any number of lists (identical results for two lists, verified). `decompose()` / `retrieve_decomposed()` use the learner's `DECOMPOSE_PROMPT` (v2: split only across entities; comparisons become one fact query per entity) via gpt-4o-mini in JSON mode, max 3 sub-questions, fallback to the original question. `hyde()` / `retrieve_hyde()` use the learner's `HYDE_PROMPT` (2–4 sentence encyclopedia-style passage); HyDE replaces only the vector query, BM25 keeps the original question. Both eval scripts accept `--decompose` / `--hyde` (only one of rerank/decompose/hyde at a time) and save `sub_questions` / `hyde_passage` columns.
+- **Day 10:** `source_name(doc)` (`docs\Google.txt` → `Google.txt`), `cited_numbers(text)` (reads `[1][3]` and `[2, 4]`), `CITATION_RULES` (learner). `generate_answer` stops with a message if `CITATION_RULES` is `TODO`. `ask_question()` prints `[n] File.txt:` previews, the answer, a Sources list of cited chunks (flags invalid numbers) and `[cost] this question / session total`. `log_run()` stores `hybrid` as `{source, text}`.
+- **`costs.py` (Day 10):** `COSTS` tracker. LangChain callback handlers (`COSTS.handler(label)`) on every ChatOpenAI (generator, rewriter, hyde, judges, recall judge, context writer) read token usage; `add_embedding()` counts ingestion embeddings with tiktoken (query embeddings not counted). `COSTS.report(title)` prints a table by label/model; `COSTS.save(title)` appends to `logs/costs.jsonl`. `PRICES` per 1M tokens came from third-party pages: **verify on OpenAI's pricing page**.
 - `ask_question()` (chat) always uses plain hybrid top 5. **It does not call `rerank()` even if `RERANK=on`**; only the evals use reranking. Fine while reranking is off.
 - `chat_history = []` exists but is unused (no conversation memory yet).
 - Unused imports remain in `RAG.py` (`DirectoryLoader`, `TextLoader`, `CharacterTextSplitter`). Harmless.
-- **`chunking.py`**: `SETUPS` = `baseline` (character 800/0, no clean), `recursive` (800/150), `clean` (800/150 + clean), `recursive_400` (400/80), `recursive_1200` (1200/200), and `clean_400`/`clean_1200` which are **defined but have never been built or run**. `db_dir("baseline")` = `db/chroma_db`, others `db/chroma_<setup>`. `clean_text()` cuts at the first line that is exactly `Notes` or `References` (learner wrote it on Day 4; the regex bug story is in §12).
+- **`chunking.py`**: `SETUPS` = `baseline` (character 800/0, no clean), `recursive` (800/150), `clean` (800/150 + clean), `clean_header` (+ `Document: <name> (Wikipedia article)` header, Day 10, off), `clean_context` (+ generated context, Day 10, **default**), `recursive_400` (400/80), `recursive_1200` (1200/200), and `clean_400`/`clean_1200` which are **defined but have never been built or run**. `db_dir("baseline")` = `db/chroma_db`, others `db/chroma_<setup>`. `clean_text()` cuts at the first line that is exactly `Notes` or `References` (learner wrote it on Day 4; the regex bug story is in §12). Day 10: `chunk_header()` (learner), `CONTEXT_PROMPT` (learner, §16.4), `contextualize(chunks, documents, setup)`: window of `CONTEXT_WINDOW` chars centred on the chunk (needs `add_start_index`), cache `db/contexts_<setup>.json` keyed `source|start_index`, saved every 25, prints `[contexts] N newly written, M read from …`. **The cache is in `db/`, which the mentor must not read without the learner's explicit permission.**
 - **`ingestion_pipeline.py <setup>`**: defaults to **`baseline`** when no argument is given (inconsistent with `ACTIVE_SETUP` defaulting to `clean`, so always pass the setup name). It **skips building if the DB folder already exists**: to rebuild a setup you must delete its `db/chroma_<setup>` folder first.
 
 ---
@@ -311,8 +317,9 @@ File: `eval/eval_set.csv`, **48 rows**. Columns: `id, question, expected_answer,
 - For each question it retrieves and records the rank (1–5, or blank) of the first position where **all** evidence phrases have appeared, for `vector`, `bm25`, `hybrid`, and with `--rerank` also `candidates` (the full fused list up to 2×POOL, the *ceiling*) and `reranked`.
 - Metrics: **hit@5** (fraction found in top 5) and **MRR** (mean of 1/rank, 0 for a miss). Also prints hit@5 by category, the ceiling, and average rerank seconds per question.
 - Functions written for/with the learner: `normalize()` (lowercase, `\xa0`→space, collapse whitespace, strip) and `hit_rank()` (checklist over chunks; returns the rank when all phrases have been seen, else None). The mentor wrote both at the learner's request and verified them against the learner's hand-scored answer key (GitHub 5, Google founded 1, Series A miss, Texas miss, PageRank 2).
-- Options: `setup` (positional, default `clean`), `--tokenizer default|simple` (default simple), `--threshold 0.5|none`, `--pool N` (default 5), `--rerank`.
-- Output: `eval/results/<date>_<setup>_tok-<t>_thr-<x>_pool-<n>[_rerank].csv` with columns `id, category, vector_rank, bm25_rank, hybrid_rank[, candidates_rank, reranked_rank]`. (Files from before Day 5 have shorter names like `2026-10-24_clean.csv`.)
+- Options: `setup` (positional, default **`clean_context`** since Day 10), `--tokenizer default|simple` (default simple), `--threshold 0.5|none`, `--pool N` (default 5), `--rerank`, `--decompose`, `--hyde` (one of these three at a time), **`--recall`** (Day 10).
+- **`--recall` (Day 10, costs ~$0.27 per run):** LLM context recall, RAGAS-style and question-focused. gpt-4o (JSON) splits the expected answer into claims and checks each against the top 5 chunks (learner's `CONTEXT_RECALL_PROMPT`, §16.6); score = supported / total, computed in code. Columns `recall_list, recall, recall_claims, recall_missing, recall_reason`; summary: mean, full-recall share, by category, and two DISAGREE lists (phrase found but recall < 1; phrase missing but recall = 1). **Main retrieval-quality metric since Day 10 (D-36)**; hit@5/MRR remain the free quick check.
+- Output: `eval/results/<date>[_HHMM]_<setup>_tok-<t>_thr-<x>_pool-<n>[_rerank|_decomp|_hyde][_recall].csv` (time added 2026-12-14 22:18, D-42) with columns `id, category, vector_rank, bm25_rank, hybrid_rank[, candidates_rank, reranked_rank]`. (Files from before Day 5 have shorter names like `2026-10-24_clean.csv`.)
 
 ### 9.2 Answer eval: `eval/run_answer_eval.py` (Week 2, Day 1)
 - Runs **all 48 questions**: retrieves the same top 5 as the chat, calls `generate_answer()`, then two judges (GPT-4o, temperature 0, `response_format={"type":"json_object"}`):
@@ -320,7 +327,7 @@ File: `eval/eval_set.csv`, **48 rows**. Columns: `id, question, expected_answer,
   - **Faithfulness judge** (`FAITHFULNESS_PROMPT`, written by the learner): decomposes the answer into atomic claims with evidence quotes; FAITHFUL only if every claim is supported by the chunks; **a refusal is FAITHFUL only if the chunks really lack the answer** (stricter than the original TODO, chosen deliberately). It receives the question, chunks and answer.
 - Prompts are filled by a plain-text `fill()` (so single `{}` braces in JSON examples are fine). The word "JSON" must appear in each prompt or the API refuses JSON mode.
 - Prints: in-scope correctness score (CORRECT=1, PARTIAL=0.5, INCORRECT=0), counts, "refused although answerable" list, faithfulness rate, out-of-scope refused, judge errors, the 2×2 diagnosis table (correct/partial/incorrect × faithful/unfaithful) and score by category.
-- Output: `eval/results/answers_<date>_<settings>.csv` with `id, category, question, expected_answer, answer, correctness, correctness_reason, faithfulness, faithfulness_reason, human_label`. **Same date + same settings overwrites the earlier file.**
+- Output: `eval/results/answers_<date>_<settings>.csv` with `id, category, question, expected_answer, answer, correctness, correctness_reason, faithfulness, faithfulness_reason, human_label`. Until 2026-12-14 the same date + settings overwrote the earlier file; **since D-42 the file name includes the time** (`answers_<date>_<HHMM>_<settings>.csv`). Day 10 columns: `sub_questions`, `hyde_passage`, **`citations`, `bad_citations`**; summary adds **answered without any citation** and **invalid citation numbers** (free checks). Ends with a cost report (~$0.55 per run).
 - Cost: about 48 generations + 96 judge calls per run with GPT-4o (roughly a dollar or less; check current OpenAI pricing). Takes ~5–10 minutes.
 
 ### 9.3 How to read the 2×2 (taught Day 8)
@@ -401,6 +408,21 @@ Details: `notes/day09_rewrite.md`.
 
 **Main conclusion so far:** when the right chunk is retrieved, the RAG answers correctly and faithfully. Hallucinations appear only when the needed chunk is **missing** and GPT-4o fills the gap from memory (q40 without rerank; q23 with rerank: "$12.9B → $14.4B, +$1.5B" from GPT-4o's memory, while the docs say 12.7 → 14.1). The fix is better retrieval and firmer refusal, not a bigger model.
 
+### 10.5 Day 10: context recall, Contextual Retrieval, citations (2026-12-14)
+| run | vector | BM25 | hybrid hit@5 / MRR | context recall (full) | notes |
+|---|---|---|---|---|---|
+| clean | 0.80 / 0.64 | 0.76 / 0.63 | 0.83 / 0.72 | 0.89 (0.85) | recall judge right on all 3 disagreements (q33, q36, q43) |
+| clean_header | 0.85 / 0.68 | 0.73 / 0.64 | 0.80 / 0.72 | 0.91 (0.85) | +q23, q40; −q32, q45; constant header dilutes BM25 |
+| **clean_context** | 0.83 / 0.68 | **0.83 / 0.68** | **0.88 / 0.72** | **0.94 (0.90)** | **best of the project**; +q23, q33, q36, q39 (partly); no recall losses |
+
+| answer run | correctness | C / P / I | faithful | false refusals | notes |
+|---|---|---|---|---|---|
+| clean_context | 0.93 | 38 / 2 / 2 | 47/48 | q44 | q23, q42 fixed; q36 faithful; **q38 broke** ("August 10, 2015", from a condensed context) |
+| **clean_context + citations** | **0.94** | 38 / 3 / 1 | 46/48 | none | 0 uncited, 0 invalid; **q44 CORRECT but UNFAITHFUL (memory: "it is known that Microsoft was founded in 1975")**; q42 judge noise |
+
+Costs tracked from 2026-12-14 (`logs/costs.jsonl`): ingestion contexts $0.124 (658 gpt-4o-mini calls) · `--recall` run $0.274 · answer eval $0.525 / $0.547. Measuring costs ~4× the improvement.
+Details: `notes/day10_metadata.md`.
+
 ---
 
 ## 11. Decision log
@@ -443,6 +465,13 @@ Each entry: date, decision, reason, evidence. Newest last.
 | D-34 | 12-05 | **Query decomposition stays OFF by default** (kept as `--decompose`) | answer eval 0.90 vs 0.917: q44 gained, q45 lost (2 sub-questions share 5 slots), q23 refusal became a hallucination; retrieval unchanged (0.83 / 0.72) |
 | D-35 | 12-05 | **HyDE stays OFF** (kept as `--hyde`); answer eval skipped | vector MRR 0.64 → 0.70 but hit@5 0.80 → 0.78; fused 0.80 / 0.73 vs 0.83 / 0.72; messy questions not found even with a correct fake passage (q40) → source-text problem |
 | D-33 | 12-04 | **Every mentor suggestion / goal / schedule and every learner decision is appended, timestamped, to the Session log (§20)** | learner's explicit requirement, so any AI (or the learner) can see the full chronological history |
+| D-36 | 12-14 | **LLM context recall (`--recall`) is the main retrieval-quality metric**; hit@5/MRR stay as the free check | on 3 disagreements with hit@5 (q33, q36, q43) the recall judge was right every time (checked in the docs) |
+| D-37 | 12-14 | RRF keeps the original Documents (metadata) | needed for citations; scores unchanged (0.83 / 0.72) |
+| D-38 | 12-14 | Contextual chunk headers (`clean_header`) stay **off** | hybrid 0.80 (from 0.83), BM25 0.73: the same name in every chunk loses its BM25 rarity |
+| D-39 | 12-14 | **`clean_context` becomes the default** (chat + both evals) | hybrid 0.88, BM25 0.83, recall 0.94/0.90, no recall losses; answers 0.93 vs 0.917; q38 regression traced to a condensed context + garbled infobox, logged as known risk |
+| D-40 | 12-14 | **Citations on**: numbered `[n] (File.txt)` chunks + learner's `CITATION_RULES`; free citation check in the answer eval | 100% format compliance, +$0.02/run; makes memory sentences visible (q44's is the only uncited sentence) |
+| D-41 | 12-14 | Cost tracking (`costs.py`, `logs/costs.jsonl`) on every LLM call; cost reports from 2026-12-14 onward | learner's request: compare technique costs |
+| D-42 | 12-14 | Result file names include the time (`%Y-%m-%d_%H%M`) | the 21:34 answer CSV was overwritten by the 22:14 run |
 
 ---
 
@@ -466,6 +495,11 @@ Each entry: date, decision, reason, evidence. Newest last.
 | Day 8 | faithfulness prompt first lacked placeholders and `verdict`/`reason` → every row would be ERROR; then a paste was truncated mid-example | check prompts programmatically for required keys before spending money |
 | Day 8 | v1 correctness judge: refusals graded CORRECT, outside knowledge used | judge v2 rules; always check a judge before trusting it |
 | Day 8 | same-day reruns overwrite result files with the same name | rename or move a file you want to keep before rerunning |
+| Day 10 | first saved `CONTEXT_RECALL_PROMPT` was a truncated 513-char draft without placeholders | caught by an AST check before the paid run; check prompts in code before spending money |
+| Day 10 | recall judge gave q44 0.5 in the header run although its own reason said no Microsoft info | judge noise; read reasons, not only scores |
+| Day 10 | mentor read `db/contexts_clean_context.json` without asking (the cache lives in `db/`, which is off-limits); a later attempt was blocked by a safety check | mentor owned it; learner then gave explicit permission. Ask first for anything in `db/`; consider moving the cache out of `db/` |
+| Day 10 | the 22:14 answer eval overwrote the 21:34 CSV (same date + settings) | D-42: time in result file names |
+| Day 10 | q38: a generated context dropped "announced plans" / "upon completion" and tied "August 10, 2015" to Pichai becoming CEO | generated contexts can strip qualifiers and add authority; citations make it visible |
 
 ---
 
@@ -474,18 +508,23 @@ Each entry: date, decision, reason, evidence. Newest last.
 **Failing or fragile questions and planned fixes**
 | id | category | problem | planned fix |
 |---|---|---|---|
-| q43 | cross_doc | names no entity; decomposition can't split it; HyDE invented other companies | metadata / per-document search (Day 10) |
-| q44, q45 | cross_doc | decomposition fixes q44 but shares 5 slots, losing q45 | optional: per-sub-question slots (top 3 each) |
+| q43 | cross_doc | hit@5 miss, but context recall 1.0: the SpaceX Facilities chunk answers it and the answer is CORRECT. **Not a retrieval failure** (eval-phrase quirk) | allow alternative evidence in the eval set |
+| q38 | messy | **new Day 10:** answers "August 10, 2015" (announcement) instead of October 24, 2015; the condensed context of the History chunk outranks the garbled infobox | context prompt that keeps qualifiers, or contexts for search only (not shown to the generator) |
+| q44 | cross_doc | recall 0 (Microsoft founding never retrieved); with citations GPT-4o **answers from memory** (uncited sentence) instead of refusing | Day 11 firmer refusal / uncited-sentence check; decomposition + contexts for retrieval |
+| q44, q45 | cross_doc | decomposition fixes q44 but shares 5 slots, losing q45 (q45 is found with `clean_context`) | optional: per-sub-question slots (top 3 each) |
 | q41 | multi_passage | needs incorporation passage AND the 2009 "co-founders" settlement; reranker keeps only the best half | decomposition / multi-query (Day 9) |
-| q39 | messy | sentence split by a PDF blank line → "$12.5 million" | better text extraction/cleaning of the source (join broken lines, strip infobox text) |
-| q40 | messy | the "three failed launch attempts" passage is interleaved with infobox text; found only by rerank pool 20 | cleaner text, or reranking if ever re-enabled |
-| q23 | hard (table) | table rows far from their header; only 1200-char chunks found it | table-aware cleaning or bigger chunks for tables; firmer refusal (with rerank it hallucinated) |
-| q33 | simple | answered correctly from other chunks; evidence pinned to one passage | allow **alternative evidence** ("any of these"), a different separator from the "all of" ` \| ` (not yet designed) |
+| q39 | messy | sentence split by a PDF blank line → "$12.5 million" (Day 10: recall 0.5, the $6.5M Musk part is found via its context) | better text extraction/cleaning of the source (join broken lines, strip infobox text) |
+| q40 | messy | the "three failed launch attempts" passage is interleaved with infobox text; found only by rerank pool 20; answer adds it from memory under a [5] citation (UNFAITHFUL) | cleaner text, or reranking if ever re-enabled |
+| q23 | hard (table) | **fixed Day 10 by `clean_context`** (rank 2, answer +$1.4B correct). Before: table rows far from their header; only 1200-char chunks found it | table-aware cleaning or bigger chunks for tables; firmer refusal (with rerank it hallucinated) |
+| q33 | simple | answered correctly from other chunks; evidence pinned to one passage (recall 1.0; `clean_context` also finds the pinned phrase) | allow **alternative evidence** ("any of these"), a different separator from the "all of" ` \| ` (not yet designed) |
 | q47 | vague | answers "Elon Musk" instead of asking which company | prompt change for ambiguous questions (Day 11, refusal/clarification) |
-| q36 | keyword | sometimes adds an unsupported claim; once randomly refused | prompt firmness; temperature 0 already set |
+| q36 | keyword | **Day 10: recall 1.0 and FAITHFUL with `clean_context`** (context restored "original name"). Before: sometimes added an unsupported claim; once randomly refused | prompt firmness; temperature 0 already set |
 
 **Structural/tech debt**
-- RRF drops chunk metadata (source) → needed for citations (Day 10).
+- ~~RRF drops chunk metadata~~ fixed Day 10 (D-37).
+- Context cache `db/contexts_<setup>.json` lives in `db/` (mentor may not read it without permission); could move to e.g. `contexts/` (code change).
+- `costs.py` `PRICES` from third-party pages: learner should verify on OpenAI's official pricing page; one source marked gpt-4o-mini as deprecated, so check its availability.
+- Query embeddings are not counted in cost reports (tiny).
 - No conversation memory: `chat_history` unused; follow-up chains fail. Port the rewrite step from `reference/history_aware_generation.py` (Day 9).
 - `ask_question()` ignores `RERANK` (fine while off).
 - `ingestion_pipeline.py` defaults to `baseline`; always pass the setup name.
@@ -517,8 +556,8 @@ Original schedule from the tracker artifact (Learn 30 min / Build 90 min). Dates
 |---|---|---|---|
 | 8 (W2D1) | LLM-as-judge: faithfulness and correctness | Answer all questions, judge them, spot-check 10 by hand | ✅ 11-14 → 12-03. Hand check replaced by mentor review. Rerank re-tested at answer level |
 | 9 (W2D2) | Query rewriting, multi-query, HyDE | Add query rewriting; measure retrieval and answers | ✅ 12-04 → 12-05. Built decomposition and HyDE (both OFF). History-aware rewriting for follow-ups NOT built yet (open) |
-| 10 (W2D3) | Metadata filtering and citation formats | Store source/page per chunk; answers cite sources | **NEXT.** Must make RRF keep metadata. Per-company filter is the remaining idea for q43 (no entity named, decomposition can't help) |
-| 11 (W2D4) | When RAG should refuse | Add out-of-scope questions; refuse when retrieval is weak | Already 6 out-of-scope + 1 vague. Focus: the threshold's real job, firmer refusal so missing chunks don't become hallucinations (q23-with-rerank), clarify vague questions (q47); measure false refusals |
+| 10 (W2D3) | Metadata filtering and citation formats | Store source/page per chunk; answers cite sources | ✅ 12-14. Added LLM context recall (RAGAS), RRF keeps metadata, headers (off), **Anthropic Contextual Retrieval (new default)**, citations, cost tracking. Per-company filter not needed for q43 (recall showed it was answered) |
+| 11 (W2D4) | When RAG should refuse | Add out-of-scope questions; refuse when retrieval is weak | **NEXT.** Day 10 showed the main problem: memory answers (q44, q40). Already 6 out-of-scope + 1 vague. Focus: the threshold's real job, firmer refusal so missing chunks don't become hallucinations (q23-with-rerank), clarify vague questions (q47); measure false refusals |
 | 12 (W2D5) | Vector DBs: Chroma, Qdrant, pgvector | Move to a persistent vector DB; evals still pass | Chroma is already persistent; compare and decide whether to move (consider the capstone's likely Supabase/pgvector) |
 | 13 (W2D6) | Streamlit chat components | Chat UI showing the answer and source passages | |
 | 14 (W2D7) | Review week 2; Jason Liu's RAG posts (jxnl.co) | README: what improved the RAG, with numbers; catch up | README is currently one line |
@@ -591,21 +630,31 @@ Original schedule from the tracker artifact (Learn 30 min / Build 90 min). Dates
 
 ---
 
-## 15. Next session: Day 10 plan
+## 15. Next session: Day 11 plan
 
-**Day 10 (Week 2, Day 3): metadata filtering and citations.** Schedule: "Store source and page per chunk. Make every answer cite its sources."
+**Day 11 (Week 2, Day 4): when RAG should refuse.** Schedule: "Add out-of-scope questions; refuse when retrieval is weak."
 
-Starting facts:
-- Every chunk already has `metadata["source"]` (e.g. `docs\\Tesla.txt`) from the loader; there are no page numbers (the source is plain text from a PDF).
-- **`reciprocal_rank_fusion()` drops metadata** (it rebuilds `Document(page_content=...)`); that must be fixed first or citations are impossible. Keep the first Document object seen for each chunk instead of rebuilding it.
-- `generate_answer()` sends chunks as plain "- text" bullets; for citations, number them with their source (e.g. `[1] Tesla.txt: ...`) and ask the model to cite `[n]`.
-- Metadata filtering idea for q43 ("Which companies ... headquartered in Texas?"): search each document separately (filter on `source`) and fuse, or let the LLM pick documents. Decide with the learner; measure with both evals.
-- New measurable: citation correctness (does the cited chunk actually support the claim?). The faithfulness judge already checks support; a citation check could be added.
+Starting facts (Day 10):
+- Defaults: `clean_context` + citations. Answer eval 0.94 / faithful 46/48, 0 false refusals, 6/6 out-of-scope refused.
+- **The main failure is now model memory, not refusal:**
+  - q44: "The documents do not provide the founding date of Microsoft, but it is known that Microsoft was founded in 1975." Uncited; the correctness judge gave CORRECT, the faithfulness judge UNFAITHFUL.
+  - q40: "after three previous failures [5]": [5] doesn't say it.
+  - q23 (Day 8 with rerank) did the same.
+- Refusals are detected only by the exact phrase "don't have enough information", so a partial answer ("X [1]; no info about Y") isn't counted as a refusal.
+- q47 ("Who is the CEO?") answers for 2 companies instead of asking which company.
+- The 0.5 vector threshold returned 0 vector chunks for 5 of the 6 out-of-scope questions (q26, q27, q29, q30, q46; not q28) **and for in-scope q43** (answered correctly anyway via BM25). Its job is supporting refusals; BM25 always returns 5 chunks, so the prompt does the actual refusing.
 
-Learn (30 min): metadata in vector DBs (Chroma `where` filters), citation formats, why citations make faithfulness checkable for users.
-Build (90 min): propose changes in the approval format (RRF keeps metadata; numbered sources in the prompt; citation display in the chat; optional per-document filter), predictions in `notes/day10_citations.md`, then run both evals.
+Ideas to discuss (predictions first, one change at a time):
+1. A **free uncited-sentence check** in `run_answer_eval.py`: count answer sentences with no `[n]` (would flag q44's memory sentence) as a cheap memory detector.
+2. **Firmer generation rules**: never add facts from outside the documents, even when they are well known; for a partial answer, give the found part with citations and say what is missing.
+3. **Clarify vague questions** (q47): ask which company when the question doesn't name one and the chunks cover several.
+4. Score partial refusals properly: the correctness judge should not reward uncited memory facts. Possible judge v3 rule: "a fact the answer admits is not from the documents counts as unsupported". This is a judge change, so re-check it on all 48.
+5. Optional: more out-of-scope / weak-retrieval questions (e.g. a real company not in the docs, a future date) to measure refusals beyond 6 questions.
 
-Carry-over open items: per-sub-question slots experiment (optional), evidence alternatives in the eval set, cleaning source text for q39/q40, history-aware rewriting for follow-up questions, `sentence-transformers` in requirements.txt.
+Learn (30 min): refusal and abstention in RAG, the "I don't know" trade-off (false refusals vs hallucinations), how the threshold and prompt each contribute.
+Build (90 min): proposals in the approval format, predictions in `notes/day11_refusal.md`, then `run_answer_eval.py` (~$0.55).
+
+Carry-over: q38 context-prompt fix or contexts for search only; per-sub-question slots; evidence alternatives in the eval set; cleaning source text (q39/q40); history-aware rewriting for follow-ups; `sentence-transformers` in requirements.txt; verify `PRICES`; maybe move the context cache out of `db/`.
 
 ## 16. Prompts in use (verbatim)
 
@@ -616,9 +665,11 @@ User message:
 Based on the following documents, please answer this question: {question}
 
 Documents:
-{chr(10).join([f"- {doc.page_content}" for doc in docs])}
+{documents}        # Day 10: "[n] (File.txt)\n<chunk text with its generated context>" joined by blank lines
 
 Please provide a clear, helpful answer using only the information from these documents. If you can't find the answer in the documents, say "I don't have enough information to answer that question based on the provided documents."
+
+{CITATION_RULES}   # §16.5
 ```
 
 ### 16.2 Correctness judge (`eval/run_answer_eval.py`, `CORRECTNESS_PROMPT`, v2)
@@ -703,6 +754,97 @@ Respond strictly with valid JSON matching this schema:
 
 ---
 
+### 16.4 Context writer (`chunking.CONTEXT_PROMPT`, written by the learner, Day 10; gpt-4o-mini, temperature 0)
+```text
+<document name="{doc_name}">
+{window}
+</document>
+
+Here is the chunk we want to situate within the document:
+<chunk>
+{chunk}
+</chunk>
+
+Write 1-2 sentences (about 50-100 tokens) to situate this chunk within the document for search retrieval. Explicitly name the company ({doc_name}) and the specific topic of the chunk, resolving any ambiguous pronouns or references using the surrounding text. Rely strictly on facts stated in the document excerpt above—do not add any outside knowledge or assumptions. Output plain text only: no preamble, no labels, no bullet points, and no JSON.
+```
+
+### 16.5 Citation rules (`RAG.CITATION_RULES`, written by the learner, Day 10)
+```text
+CITATION RULES:
+- Cite every factual claim using the supporting document's number in brackets immediately after the sentence or claim it supports, e.g. [2].
+- Only cite a document if it actually states the fact you are claiming.
+- When a single sentence or claim combines facts from multiple documents, place all supporting document numbers in separate brackets, e.g. [1][3].
+- Only use document numbers shown in the provided Documents list (1-5); never invent or extrapolate numbers.
+- Do not attach a citation to a refusal sentence when the documents do not contain the answer.
+- Do not include a "Sources" or bibliography section at the end of your response.
+```
+
+### 16.6 Context recall judge (`eval/run_eval.py`, `CONTEXT_RECALL_PROMPT`, written by the learner, Day 10; gpt-4o, JSON)
+```text
+You are a strict retrieval evaluator measuring CONTEXT RECALL. Your task is to determine whether the retrieved CHUNKS contain all the facts from the REFERENCE answer needed to answer the QUESTION.
+
+EVALUATION RULES
+1. Question-Focused Claim Decomposition:
+   - First read the QUESTION to identify exactly what information is being asked.
+   - Break the REFERENCE answer (the expected ground-truth answer, never a generated system answer) into minimal, standalone atomic factual claims.
+   - Choice of scope: Keep ONLY the atomic claims needed to answer the QUESTION. Omit extraneous details present in the REFERENCE that the QUESTION does not ask for (for example, omit exact calendar days or middle names when the question only asks which event happened first).
+
+2. Strict Closed-World Grounding:
+   - Evaluate each claim solely against the provided CHUNKS.
+   - Mark `"supported": true` ONLY if the CHUNKS explicitly state the claim or directly and logically imply it.
+   - Do NOT use outside, parametric, or world knowledge. If a fact is true in the real world but missing from the CHUNKS, mark `"supported": false`.
+
+3. Logical & Comparison Conclusions:
+   - Count a comparison or derived conclusion (such as "so X came first" or "therefore Y is taller") as `"supported": true` whenever all underlying factual premises it rests on are supported by the CHUNKS.
+
+4. Verbatim Evidence Requirement:
+   - For each supported claim, copy the exact verbatim supporting substring from the CHUNKS into `"evidence"`.
+   - Write `"NONE"` for `"evidence"` if `"supported"` is `false`, or if the claim is a comparison conclusion inferred across multiple supported facts.
+
+---
+
+EXAMPLE 1 (Question-Focused Filtering)
+QUESTION: Which vessel discovered the Pelagic Trench, and what depth did its sonar record?
+REFERENCE: The research vessel RV Halcyon, captained by Dr. Tomas Vance, discovered the Pelagic Trench and recorded a depth of 8,420 meters.
+CHUNKS:
+[Chunk 1] During its 2019 survey, the RV Halcyon mapped the previously uncharted Pelagic Trench.
+[Chunk 2] Multibeam sonar aboard the ship measured the trench floor at 8,420 meters below sea level.
+OUTPUT:
+{"claims": [{"claim": "The RV Halcyon discovered the Pelagic Trench.", "supported": true, "evidence": "the RV Halcyon mapped the previously uncharted Pelagic Trench"}, {"claim": "Sonar recorded a depth of 8,420 meters for the Pelagic Trench.", "supported": true, "evidence": "measured the trench floor at 8,420 meters below sea level"}], "reason": "Both facts asked by the question are explicitly supported across Chunks 1 and 2. The captain's name is omitted because the question did not ask for it."}
+
+EXAMPLE 2 (Comparison Conclusion & Omitting Unasked Details)
+QUESTION: Which peak is higher, Mount Vespera or Mount Corvin?
+REFERENCE: Mount Vespera (elevation 4,310 meters, first climbed in 1904) is higher than Mount Corvin (elevation 3,890 meters, first climbed in 1912).
+CHUNKS:
+[Chunk 1] Survey markers place Mount Vespera's summit at 4,310 meters.
+[Chunk 2] Mount Corvin rises to 3,890 meters in the eastern range.
+OUTPUT:
+{"claims": [{"claim": "Mount Vespera has an elevation of 4,310 meters.", "supported": true, "evidence": "Mount Vespera's summit at 4,310 meters"}, {"claim": "Mount Corvin has an elevation of 3,890 meters.", "supported": true, "evidence": "Mount Corvin rises to 3,890 meters"}, {"claim": "Mount Vespera is higher than Mount Corvin.", "supported": true, "evidence": "NONE"}], "reason": "The question only asks which peak is higher; both elevations are supported in the chunks, which establishes the comparison. First-climb years are not needed."}
+
+EXAMPLE 3 (Missing Fact in Chunks)
+QUESTION: What fuel powers the Solis-4 orbital tug, and where was it assembled?
+REFERENCE: The Solis-4 orbital tug runs on xenon propellant and was assembled at the Orbital Yard in Port Meridian.
+CHUNKS:
+[Chunk 1] Designed for satellite repositioning, the Solis-4 orbital tug uses high-efficiency xenon propellant.
+OUTPUT:
+{"claims": [{"claim": "The Solis-4 orbital tug runs on xenon propellant.", "supported": true, "evidence": "the Solis-4 orbital tug uses high-efficiency xenon propellant"}, {"claim": "The Solis-4 orbital tug was assembled at the Orbital Yard in Port Meridian.", "supported": false, "evidence": "NONE"}], "reason": "Chunk 1 confirms the xenon propellant, but none of the chunks state where the tug was assembled."}
+
+---
+
+INPUT
+QUESTION: {question}
+REFERENCE: {reference}
+CHUNKS:
+{chunks}
+
+Respond with valid JSON only, using this exact schema:
+{"claims": [{"claim": "...", "supported": true, "evidence": "exact quote or NONE"}], "reason": "..."} 
+```
+
+The Day 9 prompts `DECOMPOSE_PROMPT` and `HYDE_PROMPT` (both written by the learner) are in `RAG.py`; both features are off.
+
+---
+
 ## 17. Commands cheat sheet
 All from the project folder with the venv active.
 ```powershell
@@ -711,13 +853,16 @@ python -c "import sys; print(sys.prefix)"
 python -m pip install <package>            # never plain `pip`
 
 # build a vector DB for a chunking setup (skips if db/chroma_<setup> exists)
-python ingestion_pipeline.py clean
+python ingestion_pipeline.py clean_context      # current default (contexts cached, ~$0.12 the first time)
 
-# interactive chat (current defaults)
+# interactive chat (current defaults; prints citations, sources and cost)
 python RAG.py
+$env:RAG_SETUP="clean"; python RAG.py      # PowerShell: chat with another setup
 
 # retrieval eval (no LLM cost)
-python eval/run_eval.py                                  # current defaults: clean, simple tokenizer, thr 0.5, pool 5
+python eval/run_eval.py                                  # current defaults: clean_context, simple tokenizer, thr 0.5, pool 5
+python eval/run_eval.py --recall                         # + LLM context recall (~$0.27)
+python eval/run_eval.py clean                            # the pre-Day-10 setup
 python eval/run_eval.py baseline --tokenizer default     # reproduce the Day 3 baseline
 python eval/run_eval.py --threshold none                 # no vector cut-off
 python eval/run_eval.py --pool 20 --rerank               # with cross-encoder reranking
@@ -750,6 +895,11 @@ git push
 - **False refusal:** "I don't know" although the answer is in the documents.
 - **Ceiling effect:** a category already near 100% can't show improvement.
 - **Noise level:** the score change you'd see from randomness alone (here ≈ one question).
+- **Context recall (RAGAS):** share of the reference answer's claims that the retrieved chunks support; judged by an LLM per claim.
+- **Contextual chunk header:** a fixed label (e.g. document title) added to every chunk.
+- **Contextual Retrieval (Anthropic):** an LLM writes a short chunk-specific context from the surrounding document and prepends it before embedding and BM25 indexing.
+- **Citation:** a `[n]` marker tying a claim to a numbered chunk; a correct citation can still back a wrong claim if the chunk is wrong.
+- **Prompt caching (OpenAI):** automatic discount on repeated prompt prefixes of 1,024+ tokens (reported as `cached`).
 
 ---
 
@@ -855,3 +1005,44 @@ Never edit or delete entries; append new ones at the bottom. Entries up to 2026-
 - **2026-12-14 02:41 (UTC+07:00)** · DECISION · Learner adopts the 5-step Day 10 order: (1) LLM context recall metric, (2) RRF keeps metadata, (3) contextual chunk headers experiment, (4) full Contextual Retrieval if headers help, (5) citations. Start with step 1
 - **2026-12-14 02:41 (UTC+07:00)** · SUGGESTION · Step 1 design (3 changes to `eval/run_eval.py`, awaiting approval): `--recall` flag; learner TODO `CONTEXT_RECALL_PROMPT` + `context_recall()` judge (gpt-4o, temp 0, JSON, score computed in code from the claims list); per-row columns + summary (mean recall, full-recall rate, by category, and a hit@5-vs-recall disagreement list to validate the judge). Design choice for the learner: strict RAGAS (every reference claim) vs question-focused (only facts the question asks for); mentor recommends question-focused, consistent with judge v2
 - **2026-12-14 02:41 (UTC+07:00)** · GOAL · Step 1 done when: recall runs on the 41 rows, every hit@5-vs-recall disagreement is reviewed, and q33 / q44 are credited if their facts are in the retrieved chunks
+- **2026-12-14 12:59 (UTC+07:00)** · DECISION · Learner approves the 3 step-1 changes. Mentor applied them to `eval/run_eval.py`: `--recall` flag (+ `_recall` file suffix), TODO `CONTEXT_RECALL_PROMPT`, `fill()`, `context_recall()` (gpt-4o judge, score computed in code), per-row columns `recall_list / recall / recall_claims / recall_missing / recall_reason`, summary with mean + full recall, by category, and the two DISAGREE lists. Dry-run tested with fake modules; the no-recall path is unchanged
+- **2026-12-14 12:59 (UTC+07:00)** · SCHEDULE · Next: learner writes `CONTEXT_RECALL_PROMPT` (choose strict vs question-focused; show it before running), writes predictions in `notes/day10_metadata.md`, runs `python eval/run_eval.py --recall`, then reviews every DISAGREE row
+- **2026-12-14 13:26 (UTC+07:00)** · DECISION · Learner chose the question-focused context recall prompt and wrote it (3 invented calibration examples: multi-chunk support with an unasked detail omitted, a comparison conclusion, and a missing fact)
+- **2026-12-14 13:26 (UTC+07:00)** · SUGGESTION · Review: meets every spec item, ready to run. Only note: Example 1 treats "mapped the previously uncharted" as support for "discovered", which sets a fairly lenient paraphrase bar; watch for that in the DISAGREE review
+- **2026-12-14 13:45 (UTC+07:00)** · DECISION · Learner saved the full prompt (4,634 chars) and ran `run_eval.py --recall`: hybrid hit@5 0.83 / MRR 0.72 (unchanged); LLM context recall mean 0.89, full recall 0.85. DISAGREE: q36 (phrase found, recall 0.5), q33 and q43 (phrase missing, recall 1.0)
+- **2026-12-14 13:45 (UTC+07:00)** · SUGGESTION · All 3 disagreements checked against the docs, judge right every time: q33 credited from the 2023 plaque chunk ("Denny's on Berryessa Road", Nvidia.txt line 408); q43 from the Facilities chunk ("headquartered at the SpaceX Starbase near Brownsville, Texas", SpaceX.txt line 744) + Tesla HQ → q43 was NEVER a retrieval failure with hybrid, it was the strict evidence phrase; q36 over-credited by hit@5: "originally nicknamed the new search engine" is split from "BackRub" by a caption (Google.txt lines 134-137), so the retrieved chunk lacks "original name". Judge validated → use context recall as the main retrieval-quality metric from now on, keep hit@5/MRR as the free quick check. Next: step 2 (RRF keeps metadata)
+- **2026-12-14 13:49 (UTC+07:00)** · DECISION · Learner's prediction (written before the run): recall LOWER than hit@5 because claims are checked strictly; disagreements from partial retrieval, chunk-boundary splits, redundant sources, incidental mentions. Check: direction wrong (0.89 > 0.83, question-focused scope credits facts found in other chunks), categories right (q36 = boundary split, q33/q43 = redundant sources)
+- **2026-12-14 13:49 (UTC+07:00)** · SUGGESTION · Step 2 (2 changes, awaiting approval): (1) `reciprocal_rank_fusion()` keeps the original Document (with metadata) instead of rebuilding `Document(page_content=...)`; ranking unchanged; (2) `log_run()` stores the source for the fused list too. Verify: `run_eval.py` must still give 0.83 / 0.72, plus a one-line check that fused docs now carry `source`
+- **2026-12-14 16:23 (UTC+07:00)** · DECISION · Learner approves step 2. Mentor applied both changes: RRF returns the original Documents (metadata kept); `log_run()` stores source for the fused list. Verified offline: ranking identical to the old RRF on 500 random cases (1-4 lists), every fused doc keeps `source`
+- **2026-12-14 16:23 (UTC+07:00)** · SCHEDULE · Next: learner runs `python eval/run_eval.py` (must be 0.83 / 0.72) and the one-line source check; then step 3 (contextual chunk headers)
+- **2026-12-14 16:29 (UTC+07:00)** · DECISION · Step 2 verified by the learner: `run_eval.py` 0.83 / 0.72 (unchanged); fused docs now carry sources. For q44 the fused top 5 = 4× Nvidia + 1× Google, 0× Microsoft (the q44 problem made visible)
+- **2026-12-14 16:29 (UTC+07:00)** · SUGGESTION · Step 3: contextual chunk headers (free version of Contextual Retrieval): new setup `clean_header` (= clean + a short header naming the source document prepended to every chunk, so both the embedding and BM25 see it); learner TODO `chunk_header(source)`; build with `ingestion_pipeline.py clean_header`, compare `run_eval.py clean_header --recall` with `clean --recall` (0.83 / 0.72, recall 0.89 / full 0.85). 2 changes in `chunking.py`, awaiting approval
+- **2026-12-14 17:52 (UTC+07:00)** · DECISION · Learner approves step 3. Mentor applied: `clean_header` setup in `SETUPS`; TODO `chunk_header(source)` (raises until written); `load_chunks()` prepends the header when `cfg.get("header")`. Other setups unchanged
+- **2026-12-14 17:52 (UTC+07:00)** · SCHEDULE · Next: learner writes `chunk_header()`, tests it on "docs\\Tesla.txt", writes predictions, runs `ingestion_pipeline.py clean_header` then `run_eval.py clean_header --recall`
+- **2026-12-14 18:52 (UTC+07:00)** · DECISION · Learner wrote `chunk_header()` and ran `clean_header --recall`: vector 0.85 / 0.68 (was 0.80 / 0.64), BM25 0.73 / 0.64 (was 0.76 / 0.63), hybrid 0.80 / 0.72 (was 0.83 / 0.72); recall mean 0.91 (was 0.89), full 0.85 (same)
+- **2026-12-14 18:52 (UTC+07:00)** · SUGGESTION · Per-question: gains q23 (table now retrieved, recall 0 → 1.0), q40 (three failures found, 0.5 → 1.0); losses q32 (Google founding chunk lost, 1.0 → 0.5), q45 (LinkedIn chunk lost, 1.0 → 0.33); q44 0 → 0.5 is judge inconsistency (reason says no Microsoft info). Diagnosis: the header helps embeddings but dilutes BM25 (same company words in every chunk of a document). Verdict: mixed, inside noise; `clean` stays default. Recommendation: step 4 (LLM-written, chunk-specific context) because chunk-specific text should help BM25 instead of diluting it; cost-reduced by giving the LLM a window around the chunk instead of the whole document
+- **2026-12-14 18:59 (UTC+07:00)** · DECISION · Learner chooses step 4 (Contextual Retrieval) and asks for cost tracking ("a good time to compare costs")
+- **2026-12-14 18:59 (UTC+07:00)** · SUGGESTION · Two proposals awaiting approval. (A) cost tracking: new `costs.py` (price table + LangChain callback that reads token usage incl. cached tokens; embeddings counted with tiktoken at ingestion), wired into every ChatOpenAI and printed at the end of chat answers, both evals and ingestion. (B) step 4: setup `clean_context`; gpt-4o-mini writes a 1-2 sentence context per chunk from a ~3,000-char window (learner TODO `CONTEXT_PROMPT`), cached to `db/contexts_clean_context.json` so it is generated once; estimated ~$0.15 (window) vs ~$1.8 uncached / ~$1 cached (whole document). Prices from third-party pages as of Dec 2026 (gpt-4o $2.50 / $10, cached $1.25; gpt-4o-mini $0.15 / $0.60, cached $0.075; text-embedding-3-small $0.02 per 1M): learner must verify on OpenAI's pricing page
+- **2026-12-14 19:09 (UTC+07:00)** · DECISION · Learner approves A (cost tracking, free to run) and B (step 4), and asks that cost output apply from this day onwards. Mentor applied: new `costs.py` (PRICES table to verify, `COSTS.handler(label)` LangChain callback, cached tokens priced separately, `report()` + `save()` → `logs/costs.jsonl`); callbacks on generator / rewriter / hyde / recall judge / answer judges; per-question cost in the chat; cost report at the end of both evals and ingestion (embedding tokens via tiktoken). Step 4: `clean_context` setup, TODO `CONTEXT_PROMPT`, `contextualize()` (gpt-4o-mini, ~3,000-char window, cache `db/contexts_clean_context.json`, saved every 25), `add_start_index` only for this setup. Offline test: cost math exact, second load made 0 LLM calls, other setups unchanged
+- **2026-12-14 19:09 (UTC+07:00)** · SCHEDULE · Next: verify PRICES in `costs.py`, write `CONTEXT_PROMPT` (show before running), predictions, then `ingestion_pipeline.py clean_context` and `run_eval.py clean_context --recall`
+- **2026-12-14 19:52 (UTC+07:00)** · SUGGESTION · Review of learner's `CONTEXT_PROMPT` (XML-tagged excerpt then chunk; 1-2 sentences naming company + topic; resolve pronouns from the surrounding text; no outside facts; plain text): meets every spec item, saved and compiling. Approved to run ingestion for `clean_context`
+- **2026-12-14 21:26 (UTC+07:00)** · DECISION · Learner ran step 4. Ingestion `clean_context`: 658 contexts by gpt-4o-mini, $0.1215 + embeddings $0.0027 = **$0.124** (estimate was ~$0.15). Retrieval: vector 0.83 / 0.68, **BM25 0.83 / 0.68** (was 0.76 / 0.63), **hybrid 0.88 / 0.72** (was 0.83 / 0.72); **context recall 0.94, full 0.90** (was 0.89 / 0.85). Recall judge run cost $0.27 (more than building the index)
+- **2026-12-14 21:26 (UTC+07:00)** · SUGGESTION · Per-question vs `clean`: gains q23 (table, 0 → 1.0, rank 2), q33 (now also found by hit@5), q36 (0.5 → 1.0, context restored the caption-split "original name"), q39 (0 → 0.5: Musk's $6.5M found); no recall losses; q45 kept (header lost it). Still < 1: q39, q40 (0.5), q41 (0.67), q44 (0). Diagnosis confirmed: chunk-specific context helps BM25 instead of diluting it. Recommendation: first technique to beat hybrid on every metric with no losses; confirm end to end with `run_answer_eval.py clean_context` (compare 0.917) before proposing it as the new default
+- **2026-12-14 21:34 (UTC+07:00)** · DECISION · Learner ran `run_answer_eval.py clean_context`: correctness **0.93** (38 C / 2 P / 2 I; Day 8 `clean` 0.917), faithful **0.98** (47/48; was 46/48), out-of-scope 6/6, refused-although-answerable q44. Cost $0.52 (generator 48 calls $0.15, judges 96 calls $0.37). vs `clean`: q23 INCORRECT→CORRECT (net income table), q42 PARTIAL→CORRECT, q36 UNFAITHFUL→FAITHFUL; **q38 CORRECT→INCORRECT** (now "August 10, 2015" instead of October 24, 2015, judged FAITHFUL to its context); q39, q44, q47 unchanged
+- **2026-12-14 21:34 (UTC+07:00)** · SUGGESTION · Verdict: +0.5 question net = within answer-eval noise, but the retrieval gain is real and q23 is fixed. Do not change the default yet: first find out where "August 10, 2015" came from (generated context vs source text), because a context that attaches a wrong date to a chunk is the known risk of Contextual Retrieval (context text is also fed to the generator). Needs learner's permission to read the q38 entries in `db/contexts_clean_context.json` (db/ is off-limits by rule)
+- **2026-12-14 21:47 (UTC+07:00)** · DECISION · Learner allowed reading the Pichai lines in `docs/Google.txt` and the Pichai entries in `db/contexts_clean_context.json`
+- **2026-12-14 21:47 (UTC+07:00)** · SUGGESTION · q38 cause found, both factors: (a) source Google.txt l.294–299 says "On August 10, 2015, Google *announced plans* to reorganize … *Upon completion* … Pichai became CEO"; the correct "October 24" is only in the garbled infobox (l.25 "appointed CEO of Google on October 24, Nasdaq: GOOG"). (b) The context for chunk `Google.txt|15232` condensed this into "reorganization into Alphabet Inc. on August 10, 2015 … with Sundar Pichai taking over as CEO", dropping "announced"/"upon completion" and packing Pichai+CEO+Google, so that chunk now outranks/overrides the infobox; the infobox context (`|602`) mentions Pichai's appointment without a date. Lesson: contexts can strip hedging and promote a chunk. Recommendation: make `clean_context` the default anyway (retrieval clearly better, answers tie, regression traced to messy source + one condensed context), log q38 as known risk, and do step 5 citations next, which makes this kind of error visible. Proposed 3 edits: chunking.py l.32, run_eval.py l.30, run_answer_eval.py l.28 default "clean" → "clean_context"
+- **2026-12-14 21:49 (UTC+07:00)** · DECISION · Learner approved: default setup is now `clean_context` (chunking.py l.32 `ACTIVE_SETUP`, run_eval.py l.30, run_answer_eval.py l.28). q38 logged as known risk of contexts (condensed context dropped "announced"/"upon completion"). Next: step 5 citations
+- **2026-12-14 21:49 (UTC+07:00)** · SUGGESTION · Step 5 citations, 5 proposed changes: (1) RAG.py new `source_name(doc)` helper; (2) RAG.py new `CITATION_RULES = "TODO"` constant, learner writes it; (3) RAG.py `generate_answer`: number chunks `[n] (File.txt)` instead of "- " and append CITATION_RULES, refusal sentence unchanged (affects chat AND answer eval, not retrieval eval); (4) RAG.py `ask_question`: label context printout with [n] + file, print a Sources list after the answer; (5) run_answer_eval.py: free citation check, new `citations` column + summary of uncited answers and invalid numbers. Faithfulness judge already numbers chunks `[Chunk n]` in the same order, so it can check citations. One paid run after (~$0.52); learner predicts first
+- **2026-12-14 21:52 (UTC+07:00)** · DECISION · Learner approved step 5 changes 1–5. Implemented: RAG.py `source_name()`, `cited_numbers()` (also reads "[2, 4]"), `CITATION_RULES = "TODO"` with hint comments, numbered `[n] (File.txt)` documents in `generate_answer` + guard that stops if CITATION_RULES is TODO, chat prints `[n] File.txt:` and a Sources list of cited chunks; run_answer_eval.py `citations` + `bad_citations` columns and two summary lines. Compiled and dry-run with fake model/docs outside the project
+- **2026-12-14 21:52 (UTC+07:00)** · GOAL · Learner writes CITATION_RULES and two predictions (score change? which question uncited/wrongly cited?); Claude reviews before the paid answer-eval run (~$0.52)
+- **2026-12-14 22:03 (UTC+07:00)** · DECISION · Learner wrote CITATION_RULES (6 rules: cite every claim right after it e.g. [2]; only cite a doc that states the fact; multiple sources as [1][3]; only numbers 1-5 from the list; no citation on a refusal; no Sources section). Not yet saved in RAG.py (file still "TODO" at 22:03)
+- **2026-12-14 22:03 (UTC+07:00)** · SUGGESTION · Review: prompt approved as is, no changes needed ("1-5" is accurate: RRF always returns 5 since two 5-item lists give at least 5 unique chunks). Step 4 prediction check: BM25 recovers ✓ (0.76→0.83), vector gain survives partly (0.80→0.83, header had 0.85), ingestion ~$0.10 vs actual $0.124 (closer than Claude's $0.15). Next: learner saves the prompt, writes step 5 predictions, runs answer eval
+- **2026-12-14 22:14 (UTC+07:00)** · DECISION · Learner ran answer eval with citations (`clean_context`): correctness 0.94 (38 C / 3 P / 1 I), faithful 0.96 (46/48), out-of-scope 6/6, refused-although-answerable 0, uncited answers 0, invalid numbers 0. Cost $0.547 (generator input 54,930 → 63,093 tokens, +$0.02). No step-5 predictions found in notes. NOTE: this run overwrote the 21:34 CSV (same date + run name)
+- **2026-12-14 22:14 (UTC+07:00)** · SUGGESTION · Findings: citation format 100% followed (42 cited answers, 6 refusals uncited, 0 invalid); q38 now cites [1][3], so the August-10 source is visible; **q44 INCORRECT→CORRECT but UNFAITHFUL**: model stopped refusing and added an uncited memory claim ("it is known that Microsoft was founded in 1975"); q40 CORRECT/UNFAITHFUL: "three previous failures" not in chunks, covered by a [5] placed at the end; q42 CORRECT→PARTIAL is judge noise (same answer). Real correctness ≈ unchanged; 0.94 is inflated by q44. Verdict: keep citations (+$0.02, fully traceable); model-memory leakage is the Day 11 refusal topic. Proposed 2 edits: timestamped result filenames in run_eval.py l.327 and run_answer_eval.py l.260 so runs never overwrite each other
+- **2026-12-14 22:18 (UTC+07:00)** · DECISION · Learner approved timestamped result filenames: run_answer_eval.py l.260 and run_eval.py l.327 now use `datetime.datetime.now().strftime('%Y-%m-%d_%H%M')` (e.g. `answers_2026-12-14_2214_<run>.csv`); compiled. Learner's step 5 predictions (in notes): (3) correctness/faithfulness up, because each cited chunk has its own context; (4) q38 uncited or wrongly cited
+- **2026-12-14 22:18 (UTC+07:00)** · SUGGESTION · Prediction check: (3) correctness up ✓ only on paper (0.93→0.94 via q44 memory answer), faithfulness down ✗ (0.98→0.96); mechanism off: contexts were already in the 21:34 run, citations change only the generation prompt. (4) q38 ✗/partly: its [1][3] are correct citations for a wrong claim (chunks really say Aug 10); the real citation problems were q44 (uncited memory sentence) and q40 (citation covering an unsupported claim). Next: Day 10 wrap-up (notes, PROJECT_CONTEXT/AGENTS update, commit incl. costs.py)
+- **2026-12-14 22:21 (UTC+07:00)** · DECISION · Learner asked the mentor to fill the Day 10 results in `notes/day10_metadata.md` and to do the end-of-day update of PROJECT_CONTEXT.md and AGENTS.md
+- **2026-12-14 22:21 (UTC+07:00)** · SUGGESTION · Done: notes results (steps 1–5, costs, prediction check, open items, empty "What I learned"); PROJECT_CONTEXT header, §6.1–6.3, §9, §10.5, D-36…D-42, §12 bugs, §13, §14, §15 Day 11 plan, §16.4–16.6 prompts (extracted from code), §17, §18; AGENTS.md current position. Commit should include `costs.py` and `logs/costs.jsonl`, never `db/`, `.env`
+- **2026-12-14 22:21 (UTC+07:00)** · SCHEDULE · Day 11 (W2D4): when RAG should refuse. Focus: memory answers (q44, q40), uncited-sentence check, firmer rules, clarify vague questions (q47), judge rule for admitted outside facts; predictions in `notes/day11_refusal.md`
+- **2026-12-14 22:25 (UTC+07:00)** · SUGGESTION · Learner asked for Day 10 learnings; mentor gave 10 fact-checked reference points (metrics, header vs context, generated-context risk, citations ≠ truth, memory leakage, judges disagree, cost of measuring, mechanism-based predictions, cache/overwrite engineering lessons) for the learner to rewrite in their own words in `notes/day10_metadata.md`

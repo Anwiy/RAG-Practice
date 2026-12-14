@@ -9,6 +9,7 @@ from langchain_text_splitters import CharacterTextSplitter
 from langchain_core.documents import Document
 import os, re, json, datetime
 from chunking import ACTIVE_SETUP, load_chunks, db_dir
+from costs import COSTS
 
 def log_run(query, vector_docs, bm25_docs, hybrid_docs, answer):
     os.makedirs("logs", exist_ok=True)
@@ -17,7 +18,7 @@ def log_run(query, vector_docs, bm25_docs, hybrid_docs, answer):
         "query": query,
         "vector": [{"source": d.metadata.get("source"), "text": d.page_content} for d in vector_docs],
         "bm25": [{"source": d.metadata.get("source"), "text": d.page_content} for d in bm25_docs],
-        "hybrid":[d.page_content for d in hybrid_docs],
+        "hybrid": [{"source": d.metadata.get("source"), "text": d.page_content} for d in hybrid_docs],
         "answer": answer,
     }
     with open("logs/runs.jsonl", "a", encoding="utf-8") as f:
@@ -98,6 +99,7 @@ print(f"[RAG] bm25 tokenizer={BM25_TOKENIZER}  threshold={THRESHOLD}  pool={POOL
 def reciprocal_rank_fusion(*ranked_lists, k=5):
     # Reciprocal Rank Fusion (RRF) algorithm
     rrf_score = {}
+    original = {}   # chunk text -> the first Document seen with that text (keeps its metadata)
     
     # Every list gets an equal vote: vector + BM25 for one question,
     # or vector + BM25 for EACH sub-question when decomposition is on.
@@ -105,12 +107,13 @@ def reciprocal_rank_fusion(*ranked_lists, k=5):
         for rank, doc in enumerate(ranked_list):
             doc_content = doc.page_content
             rrf_score[doc_content] = rrf_score.get(doc_content, 0) + 1 / (rank + 60)
+            original.setdefault(doc_content, doc)
     
     # Sort docs by their combined RRF score
     sorted_docs = sorted(rrf_score.items(), key=lambda x: x[1], reverse=True)
     
-    # Reconstruct document objects (just taking the top k)
-    hybrid_docs = [Document(page_content=content) for content, score in sorted_docs[:k]]
+    # Return the ORIGINAL documents (with metadata such as the source file), top k only
+    hybrid_docs = [original[content] for content, score in sorted_docs[:k]]
     
     return hybrid_docs
 
@@ -135,7 +138,7 @@ def rerank(question, docs, top_n=5):
     sorted_pairs = sorted(zip(docs, scores), key=lambda pair: pair[1], reverse=True)
     return [doc for doc, score in sorted_pairs][:top_n]
 
-rewriter = ChatOpenAI(model=REWRITE_MODEL, temperature=0).bind(response_format={"type": "json_object"})
+rewriter = ChatOpenAI(model=REWRITE_MODEL, temperature=0, callbacks=[COSTS.handler("rewriter")]).bind(response_format={"type": "json_object"})
 
 # TODO (Day 9): write the decomposition prompt.
 # It must:
@@ -197,7 +200,7 @@ def retrieve_decomposed(question, k=5):
     return sub_questions, reciprocal_rank_fusion(*lists, k=k)
 
 
-hyde_llm = ChatOpenAI(model=REWRITE_MODEL, temperature=0)   # plain text reply, no JSON
+hyde_llm = ChatOpenAI(model=REWRITE_MODEL, temperature=0, callbacks=[COSTS.handler("hyde")])   # plain text reply, no JSON
 
 # TODO (Day 9, HyDE): write the hypothetical-document prompt.
 # It must:
@@ -239,8 +242,40 @@ def retrieve_hyde(question, k=5):
     return passage, hyde_vector_docs, reciprocal_rank_fusion(hyde_vector_docs, bm25_docs, k=k)
 
 
-model = ChatOpenAI(model="gpt-4o", temperature=0)
+model = ChatOpenAI(model="gpt-4o", temperature=0, callbacks=[COSTS.handler("generator")])
 chat_history = []
+
+
+# ---------------- Day 10, step 5: citations ----------------
+def source_name(doc):
+    r"""docs\Google.txt -> Google.txt (works with / and \ paths)."""
+    return doc.metadata.get("source", "unknown").replace("\\", "/").split("/")[-1]
+
+
+def cited_numbers(text):
+    """Document numbers cited in an answer, in order, no repeats: "x [1][3]. y [1, 2]" -> [1, 3, 2]."""
+    found = []
+    for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", text):
+        for n in re.findall(r"\d+", group):
+            if int(n) not in found:
+                found.append(int(n))
+    return found
+
+
+# TODO (you): tell GPT-4o how to cite. Cover:
+#   - cite with the document number in brackets, e.g. [2], right after the sentence/claim it supports
+#   - only cite a document that actually contains that fact
+#   - a fact combining two documents gets both numbers, e.g. [1][3]
+#   - only use the numbers shown in the Documents list (1-5)
+#   - the refusal sentence needs no citation
+#   - no "Sources" list at the end (the code prints one)
+CITATION_RULES = """CITATION RULES:
+- Cite every factual claim using the supporting document's number in brackets immediately after the sentence or claim it supports, e.g. [2].
+- Only cite a document if it actually states the fact you are claiming.
+- When a single sentence or claim combines facts from multiple documents, place all supporting document numbers in separate brackets, e.g. [1][3].
+- Only use document numbers shown in the provided Documents list (1-5); never invent or extrapolate numbers.
+- Do not attach a citation to a refusal sentence when the documents do not contain the answer.
+- Do not include a "Sources" or bibliography section at the end of your response."""
 
 
 def generate_answer(question, docs):
@@ -249,12 +284,18 @@ def generate_answer(question, docs):
     Used by the chat (ask_question) AND by eval/run_answer_eval.py,
     so the eval always tests the exact prompt the chat uses.
     """
+    if CITATION_RULES.strip() == "TODO":
+        raise SystemExit("Write CITATION_RULES in RAG.py first.")
+
+    documents = "\n\n".join(f"[{n}] ({source_name(doc)})\n{doc.page_content}" for n, doc in enumerate(docs, 1))
     combined_input = f"""Based on the following documents, please answer this question: {question}
 
     Documents:
-    {chr(10).join([f"- {doc.page_content}" for doc in docs])}
+    {documents}
 
     Please provide a clear, helpful answer using only the information from these documents. If you can't find the answer in the documents, say "I don't have enough information to answer that question based on the provided documents."
+
+    {CITATION_RULES}
     """
 
     messages = [
@@ -267,6 +308,7 @@ def generate_answer(question, docs):
 
 
 def ask_question(user_query):
+    cost_before = COSTS.total()
     print(f"\nSearching for: {user_query}")
     
     vector_docs = chroma_retriever.invoke(user_query)
@@ -283,12 +325,22 @@ def ask_question(user_query):
 
     print("\n--- Hybrid Context Used ---")
     for i, doc in enumerate(hybrid_docs, 1):
-        print(f"Doc {i}: {doc.page_content[:100]}...")
+        print(f"[{i}] {source_name(doc)}: {doc.page_content[:100]}...")
 
     answer = generate_answer(user_query, hybrid_docs)
 
     print(f"\n--- Answer ---\n")
     print(answer)
+    print("\n--- Sources ---")
+    cited = cited_numbers(answer)
+    for n in cited:
+        if 1 <= n <= len(hybrid_docs):
+            print(f"[{n}] {source_name(hybrid_docs[n - 1])}: {hybrid_docs[n - 1].page_content[:100]}...")
+        else:
+            print(f"[{n}] (invalid: there are only {len(hybrid_docs)} documents)")
+    if not cited:
+        print("(no citations in this answer)")
+    print(f"\n[cost] this question: ${COSTS.total() - cost_before:.5f}   session total: ${COSTS.total():.4f}")
     log_run(user_query, vector_docs, bm25_docs, hybrid_docs, answer)
 
 

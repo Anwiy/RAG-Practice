@@ -1,6 +1,7 @@
 import os
 import sys
 from chunking import SETUPS, load_chunks, db_dir
+from costs import COSTS, count_tokens
 from langchain_openai import OpenAIEmbeddings
 from langchain_chroma import Chroma
 from dotenv import load_dotenv
@@ -12,6 +13,7 @@ def create_vector_store(chunks, persist_directory="db/chroma_db"):
     print("Creating embeddings and storing in ChromaDB...")
         
     embedding_model = OpenAIEmbeddings(model="text-embedding-3-small")
+    COSTS.add_embedding("ingestion embeddings", count_tokens([c.page_content for c in chunks]))
     
     # Create ChromaDB vector store
     print("--- Creating vector store ---")
@@ -64,6 +66,8 @@ def main():
     vectorstore = create_vector_store(chunks, persistent_directory)
     
     print("\n✅ Ingestion complete! Your documents are now ready for RAG queries.")
+    COSTS.report(f"ingestion {setup}")
+    COSTS.save(f"ingestion {setup}")
     return vectorstore
 
 if __name__ == "__main__":

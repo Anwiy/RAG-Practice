@@ -18,6 +18,6 @@ This repo is a learner's AI-engineering study project (a RAG system improved day
 7. **Log everything with a timestamp.** Every suggestion, goal or schedule you give, and every decision the learner makes, must be appended (never edited) to the Session log at the end of `PROJECT_CONTEXT.md` (§20), in the same session, as one line: `- **YYYY-MM-DD HH:MM (UTC+07:00)** · SUGGESTION|GOAL|SCHEDULE|DECISION · what · why`. Use Asia/Jakarta time; never guess a time.
 
 ## Current position
-Day 8 done (LLM-as-judge). **Next: Day 9, query rewriting / decomposition** (see `PROJECT_CONTEXT.md` §15).
+Day 10 done (context recall, Contextual Retrieval = new default `clean_context`, citations, cost tracking). **Next: Day 11, when RAG should refuse: stop answers from model memory** (see `PROJECT_CONTEXT.md` §15).
 
 At the end of each session, update `PROJECT_CONTEXT.md` (§19 says how).

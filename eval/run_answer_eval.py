@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Same settings as run_eval.py, set BEFORE importing RAG.
 parser = argparse.ArgumentParser()
-parser.add_argument("setup", nargs="?", default="clean", help="chunking setup from chunking.py")
+parser.add_argument("setup", nargs="?", default="clean_context", help="chunking setup from chunking.py")
 parser.add_argument("--tokenizer", default="simple", choices=["default", "simple"], help="BM25 tokenizer")
 parser.add_argument("--threshold", default="0.5", help='vector similarity cut-off, or "none"')
 parser.add_argument("--pool", type=int, default=5, help="candidates each retriever passes to RRF")
@@ -49,16 +49,17 @@ RUN_NAME = (f"{ARGS.setup}_tok-{ARGS.tokenizer}_thr-{ARGS.threshold}_pool-{ARGS.
 from langchain_openai import ChatOpenAI  # noqa: E402
 from langchain_core.messages import HumanMessage  # noqa: E402
 from RAG import (  # noqa: E402
-    chroma_retriever, bm25_retriever, reciprocal_rank_fusion, rerank, RERANK, POOL, generate_answer,
+    chroma_retriever, bm25_retriever, reciprocal_rank_fusion, rerank, RERANK, POOL, generate_answer, cited_numbers,
     retrieve_decomposed, DECOMPOSE, retrieve_hyde, HYDE,
 )
+from costs import COSTS  # noqa: E402
 
 EVAL_FILE = "eval/eval_set.csv"
 K = 5
 
 # temperature=0 -> the same answer gets the same grade every time.
 # response_format json_object -> the judge must reply with valid JSON (the prompt must contain the word "JSON").
-judge_llm = ChatOpenAI(model="gpt-4o", temperature=0).bind(response_format={"type": "json_object"})
+judge_llm = ChatOpenAI(model="gpt-4o", temperature=0, callbacks=[COSTS.handler("judges")]).bind(response_format={"type": "json_object"})
 
 
 # ---------------------------------------------------------------------------------------------
@@ -196,6 +197,8 @@ def main():
     for i, r in enumerate(rows, 1):
         sub_questions, docs, hyde_passage = retrieve_top5(r["question"])
         answer = generate_answer(r["question"], docs)
+        cited = cited_numbers(answer)                                  # step 5: free citation check
+        bad_cites = [n for n in cited if not 1 <= n <= len(docs)]
         chunks = "\n\n".join(f"[Chunk {n}]\n{d.page_content}" for n, d in enumerate(docs, 1))
 
         c_verdict, c_reason = judge(fill(CORRECTNESS_PROMPT, question=r["question"],
@@ -209,6 +212,8 @@ def main():
             "faithfulness": f_verdict, "faithfulness_reason": f_reason,
             "sub_questions": " || ".join(sub_questions) if sub_questions else "",
             "hyde_passage": " ".join(hyde_passage.split()) if hyde_passage else "",
+            "citations": " ".join(str(n) for n in cited),
+            "bad_citations": " ".join(str(n) for n in bad_cites),
             "human_label": "",  # spot check: write CORRECT / PARTIAL / INCORRECT yourself for 10 rows
         })
         print(f"[{i:>2}/{len(rows)}] {r['id']}  {c_verdict:<9} {f_verdict}")
@@ -229,6 +234,10 @@ def main():
     print(f"  CORRECT {counts['CORRECT']}  PARTIAL {counts['PARTIAL']}  INCORRECT {counts['INCORRECT']}"
           + (f"  ERROR {counts['ERROR']}" if counts["ERROR"] else ""))
     print(f"  refused although answerable: {len(false_refusals)} {false_refusals}")
+    uncited = [x["id"] for x in in_scope if x["id"] not in false_refusals and not x["citations"]]
+    bad = [x["id"] for x in results if x["bad_citations"]]
+    print(f"  answered without any citation: {len(uncited)} {uncited}")
+    print(f"  invalid citation numbers: {len(bad)} {bad}")
     print(f"Faithful (all {len(results)} answers): {faithful:.2f}")
     print(f"Out-of-scope refused correctly: {refused_ok} / {len(refusals)}")
     errors = [x["id"] for x in results if "ERROR" in (x["correctness"], x["faithfulness"])]
@@ -248,12 +257,14 @@ def main():
         print(f"  {cat:<15}{len(cat_rows):>3}  {cat_score:.2f}")
 
     os.makedirs("eval/results", exist_ok=True)
-    out = f"eval/results/answers_{datetime.date.today()}_{RUN_NAME}.csv"
+    out = f"eval/results/answers_{datetime.datetime.now().strftime('%Y-%m-%d_%H%M')}_{RUN_NAME}.csv"
     with open(out, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(results[0].keys()))
         writer.writeheader()
         writer.writerows(results)
     print(f"\nAnswers, verdicts and reasons saved to {out}")
+    COSTS.report(f"run_answer_eval {RUN_NAME}")
+    COSTS.save(f"run_answer_eval {RUN_NAME}")
 
 
 if __name__ == "__main__":
