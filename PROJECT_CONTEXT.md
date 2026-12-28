@@ -473,6 +473,7 @@ Each entry: date, decision, reason, evidence. Newest last.
 | D-41 | 12-14 | Cost tracking (`costs.py`, `logs/costs.jsonl`) on every LLM call; cost reports from 2026-12-14 onward | learner's request: compare technique costs |
 | D-42 | 12-14 | Result file names include the time (`%Y-%m-%d_%H%M`) | the 21:34 answer CSV was overwritten by the 22:14 run |
 | D-43 | 12-28 | Add one small multimodal step to the capstone spec (Day 43); tool calling stays in Week 3 | multimodal was only a "pick next" option on Day 56; the "second brain" capstone has a real use for it, the current text-only docs do not |
+| D-44 | 12-28 | Pack Days 11–28 into one week (~4 h/day); skip Days 12, 14 and 21 | learner wants to move faster; the skipped days are already covered or are reviews. Plan in §14 |
 
 ---
 
@@ -552,6 +553,21 @@ Original schedule from the tracker artifact (Learn 30 min / Build 90 min). Dates
 | 6 | Cross-encoder rerankers | Retrieve 20, rerank to 5; measure | ✅ 11-08. 0.85 / 0.74, kept as an option |
 | 7 | Review week 1 | Results table; catch up | ✅ 11-10. Reranking decided OFF |
 
+### Compressed plan: Days 11–28 in one week (approved 2026-12-28, D-44)
+Replaces the pace of Weeks 2–4 below; the day contents still apply. About 30 hours, a bit over 4 hours a day. If a day slips, continue with the next unfinished row.
+
+| sprint day | planned date | work |
+|---|---|---|
+| 1 | 12-28 | Day 11 refusals, Day 13 Streamlit chat UI |
+| 2 | 12-29 | Days 15–17: raw API, structured output, first tool |
+| 3 | 12-30 | Days 18–19: web search and RAG as tools, tool failures |
+| 4 | 12-31 | Days 20, 22, 23: streaming, workflow patterns, agent loop |
+| 5 | 01-01 | Days 24–25: memory, routing |
+| 6 | 01-02 | Days 26–27: research agent with citations |
+| 7 | 01-03 | Day 28: run on 10 questions, log failures, review |
+
+Skipped: Day 12 (Chroma is already persistent; choose the capstone's vector DB in Week 7), Day 14 (README done 12-26), Day 21 (review).
+
 ### Week 2: Answer quality and a usable RAG app. Goal: citations, honest "I don't know" answers, simple UI.
 | day | learn | build | status / adaptation |
 |---|---|---|---|
@@ -561,7 +577,7 @@ Original schedule from the tracker artifact (Learn 30 min / Build 90 min). Dates
 | 11 (W2D4) | When RAG should refuse | Add out-of-scope questions; refuse when retrieval is weak | **NEXT.** Day 10 showed the main problem: memory answers (q44, q40). Already 6 out-of-scope + 1 vague. Focus: the threshold's real job, firmer refusal so missing chunks don't become hallucinations (q23-with-rerank), clarify vague questions (q47); measure false refusals |
 | 12 (W2D5) | Vector DBs: Chroma, Qdrant, pgvector | Move to a persistent vector DB; evals still pass | Chroma is already persistent; compare and decide whether to move (consider the capstone's likely Supabase/pgvector) |
 | 13 (W2D6) | Streamlit chat components | Chat UI showing the answer and source passages | |
-| 14 (W2D7) | Review week 2; Jason Liu's RAG posts (jxnl.co) | README: what improved the RAG, with numbers; catch up | README is currently one line |
+| 14 (W2D7) | Review week 2; Jason Liu's RAG posts (jxnl.co) | README: what improved the RAG, with numbers; catch up | ✅ README done 12-26; rest skipped (D-44) |
 
 ### Week 3: Tool calling and structured output. Goal: an assistant on the raw API that chooses between 3 tools, including the RAG.
 | day | learn | build |
@@ -1050,3 +1066,6 @@ Never edit or delete entries; append new ones at the bottom. Entries up to 2026-
 - **2026-12-26 20:39 (UTC+07:00)** · DECISION · Learner asked for a project README on GitHub; README.md rewritten with results, setup, eval commands and known problems (brings the W2D7 README task forward) · numbers recomputed from `eval/results/`
 - **2026-12-28 11:15 (UTC+07:00)** · SUGGESTION · Learner asked if multimodal and tool calling are planned. Tool calling = Week 3 (Days 15–21); multimodal only listed as a next topic on Day 56. Proposed one small multimodal step in the Day 43 capstone spec, not now · current docs are plain text, Day 11 matters more
 - **2026-12-28 11:17 (UTC+07:00)** · DECISION · Learner approved the multimodal step on Day 43 (D-43) · answers the 11:15 suggestion
+- **2026-12-28 11:20 (UTC+07:00)** · DECISION · Learner starts Day 11 and wants most of Weeks 2–4 packed into one week
+- **2026-12-28 11:20 (UTC+07:00)** · SUGGESTION · One-week plan for Days 11–28 (§14). Day 11: drop the uncited-sentence check (on the saved 12-14 answers it flagged 10, only q40 and q44 were unfaithful) and make one change, a learner-written `GROUNDING_RULES` in `RAG.py` · awaiting approval for the code change
+- **2026-12-28 11:28 (UTC+07:00)** · DECISION · Learner approved the one-week plan (D-44) · the `RAG.py` change is not approved yet
