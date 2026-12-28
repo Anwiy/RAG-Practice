@@ -472,6 +472,7 @@ Each entry: date, decision, reason, evidence. Newest last.
 | D-40 | 12-14 | **Citations on**: numbered `[n] (File.txt)` chunks + learner's `CITATION_RULES`; free citation check in the answer eval | 100% format compliance, +$0.02/run; makes memory sentences visible (q44's is the only uncited sentence) |
 | D-41 | 12-14 | Cost tracking (`costs.py`, `logs/costs.jsonl`) on every LLM call; cost reports from 2026-12-14 onward | learner's request: compare technique costs |
 | D-42 | 12-14 | Result file names include the time (`%Y-%m-%d_%H%M`) | the 21:34 answer CSV was overwritten by the 22:14 run |
+| D-43 | 12-28 | Add one small multimodal step to the capstone spec (Day 43); tool calling stays in Week 3 | multimodal was only a "pick next" option on Day 56; the "second brain" capstone has a real use for it, the current text-only docs do not |
 
 ---
 
@@ -609,7 +610,7 @@ Original schedule from the tracker artifact (Learn 30 min / Build 90 min). Dates
 ### Week 7: Capstone build. Goal: one project combining RAG, tools, an agent and evals, end to end.
 | day | learn | build |
 |---|---|---|
-| 43 | Pick a domain (see capstone idea in §1) | One-page spec: users, features, what "good" means, eval plan |
+| 43 | Pick a domain (see capstone idea in §1) | One-page spec: users, features, what "good" means, eval plan. **Include one small multimodal step** (e.g. reading screenshots, scanned PDFs or photos of notes) and how to evaluate it (D-43) |
 | 44 | FastAPI basics, streaming | Backend with a streaming chat endpoint |
 | 45 | Reuse weeks 1–5 code | Wire agent, RAG, tools into the backend |
 | 46 | Streamlit or a minimal web page | Chat UI with sources and tool steps visible |
@@ -1047,3 +1048,5 @@ Never edit or delete entries; append new ones at the bottom. Entries up to 2026-
 - **2026-12-14 22:21 (UTC+07:00)** · SCHEDULE · Day 11 (W2D4): when RAG should refuse. Focus: memory answers (q44, q40), uncited-sentence check, firmer rules, clarify vague questions (q47), judge rule for admitted outside facts; predictions in `notes/day11_refusal.md`
 - **2026-12-14 22:25 (UTC+07:00)** · SUGGESTION · Learner asked for Day 10 learnings; mentor gave 10 fact-checked reference points (metrics, header vs context, generated-context risk, citations ≠ truth, memory leakage, judges disagree, cost of measuring, mechanism-based predictions, cache/overwrite engineering lessons) for the learner to rewrite in their own words in `notes/day10_metadata.md`
 - **2026-12-26 20:39 (UTC+07:00)** · DECISION · Learner asked for a project README on GitHub; README.md rewritten with results, setup, eval commands and known problems (brings the W2D7 README task forward) · numbers recomputed from `eval/results/`
+- **2026-12-28 11:15 (UTC+07:00)** · SUGGESTION · Learner asked if multimodal and tool calling are planned. Tool calling = Week 3 (Days 15–21); multimodal only listed as a next topic on Day 56. Proposed one small multimodal step in the Day 43 capstone spec, not now · current docs are plain text, Day 11 matters more
+- **2026-12-28 11:17 (UTC+07:00)** · DECISION · Learner approved the multimodal step on Day 43 (D-43) · answers the 11:15 suggestion
