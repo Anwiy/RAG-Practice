@@ -277,6 +277,14 @@ CITATION_RULES = """CITATION RULES:
 - Do not attach a citation to a refusal sentence when the documents do not contain the answer.
 - Do not include a "Sources" or bibliography section at the end of your response."""
 
+# TODO (you, Day 11): stop GPT-4o from answering out of its own memory. Cover:
+#   - never add a fact that isn't in the documents, even a well-known one
+#   - if only part of the answer is there, give that part and say what is missing
+#     (don't use the full "I don't have enough information" sentence for this: the eval counts it as a refusal)
+#   - don't draw a conclusion when one of the facts it needs is missing
+#   - if you add examples, invent them: do NOT use questions from eval/eval_set.csv
+GROUNDING_RULES = """TODO"""
+
 
 def generate_answer(question, docs):
     """Build the prompt from the retrieved chunks and ask GPT-4o.
@@ -286,6 +294,8 @@ def generate_answer(question, docs):
     """
     if CITATION_RULES.strip() == "TODO":
         raise SystemExit("Write CITATION_RULES in RAG.py first.")
+    if GROUNDING_RULES.strip() == "TODO":
+        raise SystemExit("Write GROUNDING_RULES in RAG.py first.")
 
     documents = "\n\n".join(f"[{n}] ({source_name(doc)})\n{doc.page_content}" for n, doc in enumerate(docs, 1))
     combined_input = f"""Based on the following documents, please answer this question: {question}
@@ -296,6 +306,8 @@ def generate_answer(question, docs):
     Please provide a clear, helpful answer using only the information from these documents. If you can't find the answer in the documents, say "I don't have enough information to answer that question based on the provided documents."
 
     {CITATION_RULES}
+
+    {GROUNDING_RULES}
     """
 
     messages = [
